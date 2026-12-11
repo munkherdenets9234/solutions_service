@@ -69,7 +69,7 @@ type GoogleStatus struct {
 	LocationSelected bool       `json:"location_selected"`
 	AccountID        string     `json:"account_id,omitempty"`
 	LocationID       string     `json:"location_id,omitempty"`
-	PlaceID          string     `json:"place_id,omitempty"`
+	PlaceID          string     `json:"place_id"`
 	LastSyncAt       *time.Time `json:"last_sync_at,omitempty"`
 	LastSyncOK       bool       `json:"last_sync_ok"`
 	LastError        string     `json:"last_error,omitempty"`
@@ -228,7 +228,11 @@ func (s *GoogleReviewService) SelectLocation(ctx context.Context, tenantID primi
 	}
 	for _, l := range locs {
 		if l.AccountID == accountID && l.LocationID == locationID {
-			c.AccountID, c.LocationID, c.PlaceID = l.AccountID, l.LocationID, l.PlaceID
+			c.AccountID, c.LocationID = l.AccountID, l.LocationID
+			// A location without a place id must not wipe one entered by hand.
+			if l.PlaceID != "" {
+				c.PlaceID = l.PlaceID
+			}
 			if err := s.conns.Upsert(ctx, c); err != nil {
 				return errors.New("google reviews: save location failed")
 			}

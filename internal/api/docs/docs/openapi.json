@@ -6102,10 +6102,149 @@
           "Reviews"
         ],
         "summary": "Google write-a-review link",
-        "description": "Public read, X-API-Key only. Returns `{write_review_url}` (https://search.google.com/local/writereview?placeid=...) for the tenant's connected Google location. 404 when Google reviews is off or the tenant is not connected.",
+        "description": "Public read, X-API-Key only. Returns `{write_review_url}` (https://search.google.com/local/writereview?placeid=...) built from the tenant's Google place id (entered by hand or from a connected location). 404 when the tenant has no place id.",
         "security": [
           {
             "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/google/place": {
+      "get": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Get the Google place id",
+        "description": "Returns `{place_id}` (empty string when unset). Admin role. Works whether or not Google OAuth sync is configured.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Set the Google place id",
+        "description": "Body `{place_id}`: 10 to 200 characters of A-Z a-z 0-9 _ - ; an empty string clears it. Stored on the tenant's Google connection record without making it look connected. Returns `{place_id}`. Admin role, plus the subscription gate. 422 for a malformed id.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "place_id"
+                ],
+                "properties": {
+                  "place_id": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "description": "place_id is not a valid Google place id"
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/google-places": {
+      "get": {
+        "tags": [
+          "Reviews"
+        ],
+        "summary": "Google rating and reviews (Places API)",
+        "description": "Public read, X-API-Key only. Query `lang` = en|mn|ko (default en). Returns `{place_id, name, maps_uri, rating, user_rating_count, reviews[{author_name, author_uri, author_photo_url, relative_time, text, rating, publish_time}], show_reviews}`. At most 5 reviews (Google's limit); `show_reviews` is false and `reviews` empty when the tenant syncs its own Business Profile reviews. Cached in memory for 1 hour, nothing is stored. 404 when GOOGLE_PLACES_API_KEY is unset or the tenant has no place id; 502 on an upstream failure.",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "mn",
+                "ko"
+              ]
+            }
           }
         ],
         "responses": {

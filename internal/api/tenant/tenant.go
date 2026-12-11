@@ -87,6 +87,7 @@ type Deps struct {
 
 	// GoogleReview is nil when Google reviews is off.
 	GoogleReview        *service.GoogleReviewService
+	GooglePlaces        *service.GooglePlacesService
 	GoogleSyncRateLimit gin.HandlerFunc
 }
 
@@ -126,6 +127,7 @@ func Register(base *gin.RouterGroup, d Deps) {
 		GuideApplication:    d.GuideApplication,
 		GuideUploadMaxBytes: d.GuideUploadMaxBytes,
 		GoogleReview:        d.GoogleReview,
+		GooglePlaces:        d.GooglePlaces,
 		Subscription:        subscription,
 		AuthRateLimit:       d.AuthRateLimit,
 		LeadRateLimit:       d.LeadRateLimit,
@@ -163,6 +165,7 @@ func Register(base *gin.RouterGroup, d Deps) {
 		GuideApplication: d.GuideApplication,
 
 		GoogleReview:        d.GoogleReview,
+		GooglePlaces:        d.GooglePlaces,
 		GoogleSyncRateLimit: d.GoogleSyncRateLimit,
 	})
 }

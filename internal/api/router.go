@@ -87,6 +87,7 @@ func (s *Server) buildEngine() *gin.Engine {
 		MailOutbox:          d.MailOutbox,
 		GuideUploadMaxBytes: d.GuideUploadMaxBytes,
 		GoogleReview:        d.GoogleReview,
+		GooglePlaces:        d.GooglePlaces,
 		// A sync calls Google once per page, so it gets its own small bucket
 		// rather than sharing the login one.
 		GoogleSyncRateLimit: s.limit("google-sync", 6),

@@ -86,6 +86,14 @@ type Config struct {
 	GoogleTokenEncKey       string
 	GoogleSyncInterval      time.Duration
 
+	// GooglePlacesAPIKey is the server-side Places API (New) key used to show a
+	// tenant's Google rating and up to five reviews. Optional: unset turns the
+	// feature off. It is a credential and is never logged or returned.
+	GooglePlacesAPIKey string
+	// GooglePlacesBaseURL overrides https://places.googleapis.com/v1 (tests
+	// only; not read from the environment).
+	GooglePlacesBaseURL string
+
 	// How long an entitlement is trusted, and how long a stale one may still
 	// be served once tenantcore stops answering. The grace window is the
 	// difference between a platform blip and an outage for every tenant.
@@ -215,6 +223,12 @@ func (c Config) GoogleReviewsEnabled() bool {
 		c.GoogleOAuthRedirectURL != "" && googleKeyValid(c.GoogleTokenEncKey)
 }
 
+// GooglePlacesEnabled reports whether the Google Places rating and reviews
+// feature is on: GOOGLE_PLACES_API_KEY is set (after trimming).
+func (c Config) GooglePlacesEnabled() bool {
+	return strings.TrimSpace(c.GooglePlacesAPIKey) != ""
+}
+
 // MinGoogleSyncInterval is the shortest allowed GOOGLE_SYNC_INTERVAL.
 const MinGoogleSyncInterval = 15 * time.Minute
 
@@ -312,6 +326,12 @@ func (c Config) Features() []Feature {
 			Enabled: c.GoogleReviewsEnabled(),
 			Detail: "GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REDIRECT_URL and GOOGLE_TOKEN_ENC_KEY " +
 				"are not all set (Google reviews is opt-in; set all four) - Google reviews are not connected or synced",
+		},
+		{
+			Name:    "google_places",
+			Enabled: c.GooglePlacesEnabled(),
+			Detail: "GOOGLE_PLACES_API_KEY is not set (optional) - the Google rating and reviews from the Places API " +
+				"are not shown and GET /reviews/google-places answers 404",
 		},
 		{
 			Name:    "tenantcore_admin_users",
@@ -481,6 +501,7 @@ func Load() *Config {
 		GoogleOAuthRedirectURL:  getEnv("GOOGLE_OAUTH_REDIRECT_URL", ""),
 		GoogleTokenEncKey:       getEnv("GOOGLE_TOKEN_ENC_KEY", ""),
 		GoogleSyncInterval:      getEnvDuration("GOOGLE_SYNC_INTERVAL", 6*time.Hour),
+		GooglePlacesAPIKey:      strings.TrimSpace(getEnv("GOOGLE_PLACES_API_KEY", "")),
 
 		LegacyTenantResolver:       strings.ToLower(getEnv("TENANT_RESOLVER", "")),
 		TenantResolveRatePerMinute: getEnvInt("TENANT_RESOLVE_RATE_PER_MINUTE", 600),

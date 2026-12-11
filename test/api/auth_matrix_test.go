@@ -56,6 +56,8 @@ var adminGatedRoutes = []routeCase{
 	{http.MethodPut, "/api/v1/admin/integrations/google/location", map[string]string{"account_id": "a", "location_id": "l"}},
 	{http.MethodPost, "/api/v1/admin/integrations/google/sync", nil},
 	{http.MethodDelete, "/api/v1/admin/integrations/google", nil},
+	{http.MethodGet, "/api/v1/admin/integrations/google/place", nil},
+	{http.MethodPut, "/api/v1/admin/integrations/google/place", map[string]string{"place_id": "ChIJauthmatrix1"}},
 	{http.MethodPost, "/api/v1/admin/partners", map[string]string{"slug": "x"}},
 	{http.MethodPut, "/api/v1/admin/partners/" + dummyID, map[string]string{}},
 	{http.MethodDelete, "/api/v1/admin/partners/" + dummyID, nil},

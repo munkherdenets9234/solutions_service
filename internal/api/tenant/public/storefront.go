@@ -31,6 +31,30 @@ type storefrontController struct {
 	partner     *service.PartnerService
 	pkg         *service.PackageService
 	google      googleLinkService
+	places      googlePlacesService
+}
+
+// googlePlacesService is the slice of the Places service the public rating uses.
+type googlePlacesService interface {
+	Get(ctx context.Context, tenantID primitive.ObjectID, lang string) (*service.PlacesResult, error)
+}
+
+// GooglePlaces returns the tenant's Google rating and up to five reviews. 404
+// when the feature is off or the tenant has no place id; upstream failures
+// are a generic 502.
+func (h *storefrontController) GooglePlaces(c *gin.Context) error {
+	if h.places == nil {
+		return apierr.NotFound("resource")
+	}
+	res, err := h.places.Get(c.Request.Context(), apictx.TenantID(c), c.Query("lang"))
+	if err != nil {
+		if errors.Is(err, service.ErrPlacesNotConfigured) {
+			return apierr.NotFound("resource")
+		}
+		return apierr.Upstream(apierr.DomainGeneral, err)
+	}
+	response.OK(c, res)
+	return nil
 }
 
 // googleLinkService is the slice of the Google reviews service the public link uses.

@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	unsubscribeapi "github.com/eandstravel/digitalservice/internal/api/unsubscribe"
@@ -137,6 +138,9 @@ type services struct {
 	// started by NewForDatabase and stopped by App.Close.
 	googleReview *service.GoogleReviewService
 	googleWorker *service.GoogleSyncWorker
+	// googlePlaces is always built: it stores place ids, and serves the rating
+	// only when GOOGLE_PLACES_API_KEY is set (see buildGooglePlaces).
+	googlePlaces *service.GooglePlacesService
 
 	// unsubKey, unsubUsers and unsubOutbox back the public unsubscribe route.
 	// Set only when request email is on (see wireUnsubscribe); otherwise the
@@ -220,6 +224,7 @@ func newServices(r repos, tokenMaker *token.Maker, cfg *config.Config, log *zap.
 
 		googleReview: googleSvc,
 		googleWorker: googleWorker,
+		googlePlaces: buildGooglePlaces(cfg, r, log),
 	}
 	wireNotifier(&s, reqNotifier)
 	wireUnsubscribe(&s, reqNotifier, cfg, r)
@@ -299,6 +304,18 @@ func buildGoogleReviews(cfg *config.Config, r repos, log *zap.Logger) (*service.
 	log.Info("google reviews ready - connected tenants sync on a schedule",
 		zap.Duration("interval", cfg.GoogleSyncInterval))
 	return svc, worker
+}
+
+// buildGooglePlaces always returns a service. Its Places client exists only
+// when the API key is set; the key is never logged. The client is assigned
+// only after the nil check so the interface stays truly nil when off.
+func buildGooglePlaces(cfg *config.Config, r repos, log *zap.Logger) *service.GooglePlacesService {
+	var client service.PlacesClient
+	if cfg.GooglePlacesEnabled() {
+		client = service.NewPlacesHTTPClient(strings.TrimSpace(cfg.GooglePlacesAPIKey), cfg.GooglePlacesBaseURL, nil)
+		log.Info("google places ready - tenants with a place id show their Google rating and reviews")
+	}
+	return service.NewGooglePlacesService(client, r.googleConn, log)
 }
 
 // wireNotifier hands the notifier to the four request services. A nil notifier

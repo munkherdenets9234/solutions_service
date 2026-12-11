@@ -259,6 +259,7 @@ func NewForDatabase(ctx context.Context, cfg *config.Config, db *mongo.Database,
 		GuideApplication:    svcs.guideApplication,
 		MailOutbox:          svcs.mailOutbox,
 		GoogleReview:        svcs.googleReview,
+		GooglePlaces:        svcs.googlePlaces,
 		GuideUploadMaxBytes: cfg.UploadMaxBytes,
 
 		UnsubscribeKey:    svcs.unsubKey,

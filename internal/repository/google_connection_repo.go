@@ -38,11 +38,14 @@ func (r *GoogleConnectionRepo) Upsert(ctx context.Context, c *models.GoogleConne
 	set := bson.M{
 		"account_id":        c.AccountID,
 		"location_id":       c.LocationID,
-		"place_id":          c.PlaceID,
 		"refresh_token_enc": c.RefreshTokenEnc,
 		"connected_at":      connectedAt,
 		"needs_reconnect":   false,
 		"last_error":        "",
+	}
+	// An empty place id must not wipe one the owner entered by hand.
+	if c.PlaceID != "" {
+		set["place_id"] = c.PlaceID
 	}
 	if c.ConnectedBy != nil {
 		set["connected_by"] = *c.ConnectedBy
@@ -50,6 +53,24 @@ func (r *GoogleConnectionRepo) Upsert(ctx context.Context, c *models.GoogleConne
 	_, err := r.col.UpdateOne(ctx,
 		bson.M{"tenant_id": c.TenantID},
 		bson.M{"$set": set, "$setOnInsert": bson.M{"_id": primitive.NewObjectID(), "tenant_id": c.TenantID}},
+		options.Update().SetUpsert(true))
+	return err
+}
+
+// SetPlaceID stores the tenant's Google place id (empty clears it). It creates
+// a token-less document when none exists and touches nothing else, so the
+// result never looks connected: ListConnected skips it and Status reports
+// connected=false.
+func (r *GoogleConnectionRepo) SetPlaceID(ctx context.Context, tenantID primitive.ObjectID, placeID string) error {
+	_, err := r.col.UpdateOne(ctx,
+		bson.M{"tenant_id": tenantID},
+		bson.M{
+			"$set": bson.M{"place_id": placeID},
+			"$setOnInsert": bson.M{
+				"_id": primitive.NewObjectID(), "tenant_id": tenantID,
+				"account_id": "", "location_id": "", "refresh_token_enc": "",
+			},
+		},
 		options.Update().SetUpsert(true))
 	return err
 }
@@ -75,7 +96,9 @@ func (r *GoogleConnectionRepo) Delete(ctx context.Context, tenantID primitive.Ob
 // and is not flagged for reconnect. Cross-tenant by design (the scheduled sync).
 func (r *GoogleConnectionRepo) ListConnected(ctx context.Context) ([]*models.GoogleConnection, error) {
 	cur, err := r.col.Find(ctx, bson.M{
-		"refresh_token_enc": bson.M{"$ne": ""},
+		// $exists matters: $ne "" alone also matches a token-less document
+		// (place id only) that has no such field.
+		"refresh_token_enc": bson.M{"$exists": true, "$ne": ""},
 		"needs_reconnect":   bson.M{"$ne": true},
 	})
 	if err != nil {

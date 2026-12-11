@@ -656,3 +656,33 @@ func TestGoogleReviewServiceSyncDeadline(t *testing.T) {
 		t.Fatalf("status %+v (must be recorded despite the expired sync context)", c)
 	}
 }
+
+func TestGoogleReviewServicePlaceIDOnlyDocument(t *testing.T) {
+	e := newGSEnv(t)
+	ctx := context.Background()
+	e.conns.conn = &models.GoogleConnection{TenantID: e.tenant, PlaceID: "ChIJmanual0001"}
+	st, err := e.svc.Status(ctx, e.tenant)
+	if err != nil || st.Connected || st.PlaceID != "ChIJmanual0001" {
+		t.Fatalf("status %+v err=%v", st, err)
+	}
+	if u, err := e.svc.WriteReviewURL(ctx, e.tenant); err != nil || !strings.HasSuffix(u, "placeid=ChIJmanual0001") {
+		t.Fatalf("url=%q err=%v", u, err)
+	}
+	if _, err := e.svc.SyncTenant(ctx, e.tenant); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("sync: %v", err)
+	}
+}
+
+func TestGoogleReviewServiceSelectLocationKeepsManualPlaceID(t *testing.T) {
+	e := newGSEnv(t)
+	ctx := context.Background()
+	e.client.locations[0].PlaceID = ""
+	e.connect(t)
+	e.conns.conn.PlaceID = "ChIJmanual0001"
+	if err := e.svc.SelectLocation(ctx, e.tenant, "accounts/1", "locations/9"); err != nil {
+		t.Fatal(err)
+	}
+	if e.conns.conn.PlaceID != "ChIJmanual0001" {
+		t.Fatalf("place id wiped: %q", e.conns.conn.PlaceID)
+	}
+}

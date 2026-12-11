@@ -41,6 +41,9 @@ type Deps struct {
 
 	// GoogleReview is nil when Google reviews is off; the write-review link then answers 404.
 	GoogleReview *service.GoogleReviewService
+	// GooglePlaces serves the Places API rating and reviews and the
+	// write-review link from a place id alone. Nil answers 404.
+	GooglePlaces *service.GooglePlacesService
 
 	// SubscriptionStatus backs GET /subscription-status. Nil is allowed and
 	// answers active.
@@ -92,6 +95,12 @@ func Register(base *gin.RouterGroup, d Deps) {
 	}
 	if d.GoogleReview != nil { // keep the interface truly nil otherwise
 		store.google = d.GoogleReview
+	}
+	if d.GooglePlaces != nil {
+		store.places = d.GooglePlaces
+		if store.google == nil { // OAuth off: the link still works from a place id
+			store.google = d.GooglePlaces
+		}
 	}
 
 	// ── Outside the subscription gate ────────────────────────────────────
@@ -159,6 +168,7 @@ func Register(base *gin.RouterGroup, d Deps) {
 	reviews := scoped.Group("/reviews")
 	reviews.GET("", store.ListReviews)
 	reviews.GET("/google-link", store.GoogleReviewLink)
+	reviews.GET("/google-places", store.GooglePlaces)
 	// A site visitor submitting a review is a lead form by another name.
 	reviews.Group("", d.LeadRateLimit).POST("", store.CreateReview)
 

@@ -129,3 +129,50 @@ func TestGoogleSyncIntervalDefaultAndParse(t *testing.T) {
 		t.Fatalf("unparseable interval must fail Validate by name, got %v", err)
 	}
 }
+
+func placesFeature(c Config) *Feature {
+	for _, x := range c.Features() {
+		if x.Name == "google_places" {
+			x := x
+			return &x
+		}
+	}
+	return nil
+}
+
+func TestGooglePlacesUnsetIsOffAndStillValid(t *testing.T) {
+	c := validConfig()
+	if c.GooglePlacesEnabled() {
+		t.Fatal("want disabled when unset")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("want valid, got %v", err)
+	}
+	f := placesFeature(c)
+	if f == nil || f.Enabled || !strings.Contains(f.Detail, "GOOGLE_PLACES_API_KEY") {
+		t.Fatalf("feature = %+v", f)
+	}
+}
+
+func TestGooglePlacesSetIsOn(t *testing.T) {
+	c := validConfig()
+	c.GooglePlacesAPIKey = "k-" + googleKey(8)
+	if !c.GooglePlacesEnabled() {
+		t.Fatal("want enabled")
+	}
+	if f := placesFeature(c); f == nil || !f.Enabled {
+		t.Fatalf("feature = %+v", f)
+	}
+	c.GooglePlacesAPIKey = "   "
+	if c.GooglePlacesEnabled() {
+		t.Fatal("blank key must be off")
+	}
+}
+
+func TestGooglePlacesLoadTrimsKey(t *testing.T) {
+	t.Setenv("GOOGLE_PLACES_API_KEY", "  abc-"+googleKey(4)+" \n")
+	c := Load()
+	if c.GooglePlacesAPIKey != strings.TrimSpace(c.GooglePlacesAPIKey) || c.GooglePlacesAPIKey == "" {
+		t.Fatalf("key not trimmed: len=%d", len(c.GooglePlacesAPIKey))
+	}
+}
