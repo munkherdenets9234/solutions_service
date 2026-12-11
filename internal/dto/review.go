@@ -19,6 +19,9 @@ type ReviewResponse struct {
 	RelatedPartner  string             `json:"related_partner"`
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
+	Source          string             `json:"source"`
+	// ReviewerPhotoURL is the Google reviewer's photo; set for google reviews.
+	ReviewerPhotoURL string `json:"reviewer_photo_url,omitempty"`
 }
 
 type CreatePublicReviewRequest struct {
@@ -34,19 +37,22 @@ func (req CreatePublicReviewRequest) ToModel(locale string) *models.Review {
 		Star:            req.Star,
 		Review:          map[string]string{locale: req.Review},
 		RelatedTour:     req.Tour,
+		Source:          models.ReviewSourceWebsite,
 	}
 }
 
 func ToReviewResponse(r *models.Review, locale string) ReviewResponse {
 	return ReviewResponse{
-		ID:              r.ID,
-		RelatedCustomer: r.RelatedCustomer,
-		Star:            r.Star,
-		Review:          i18n.Resolve(r.Review, locale),
-		RelatedTour:     r.RelatedTour,
-		RelatedPartner:  r.RelatedPartner,
-		CreatedAt:       r.CreatedAt,
-		UpdatedAt:       r.UpdatedAt,
+		ID:               r.ID,
+		RelatedCustomer:  r.RelatedCustomer,
+		Star:             r.Star,
+		Review:           i18n.Resolve(r.Review, locale),
+		RelatedTour:      r.RelatedTour,
+		RelatedPartner:   r.RelatedPartner,
+		CreatedAt:        r.CreatedAt,
+		UpdatedAt:        r.UpdatedAt,
+		Source:           models.NormalizeSource(r.Source),
+		ReviewerPhotoURL: r.GoogleReviewerPhotoURL,
 	}
 }
 

@@ -1,6 +1,8 @@
 package public
 
 import (
+	"context"
+	"errors"
 	"strconv"
 
 	"github.com/eandstravel/digitalservice/internal/api/apictx"
@@ -10,6 +12,7 @@ import (
 	"github.com/eandstravel/digitalservice/pkg/apierr"
 	"github.com/eandstravel/digitalservice/pkg/response"
 	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // storefrontController serves what a visitor to a tenant's own site sees.
@@ -27,6 +30,29 @@ type storefrontController struct {
 	review      *service.ReviewService
 	partner     *service.PartnerService
 	pkg         *service.PackageService
+	google      googleLinkService
+}
+
+// googleLinkService is the slice of the Google reviews service the public link uses.
+type googleLinkService interface {
+	WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID) (string, error)
+}
+
+// GoogleReviewLink returns the URL customers use to review the business on
+// Google, or 404 when the feature is off or the tenant is not connected.
+func (h *storefrontController) GoogleReviewLink(c *gin.Context) error {
+	if h.google == nil {
+		return apierr.NotFound("resource")
+	}
+	u, err := h.google.WriteReviewURL(c.Request.Context(), apictx.TenantID(c))
+	if err != nil {
+		if errors.Is(err, service.ErrNotConnected) {
+			return apierr.NotFound("resource")
+		}
+		return apierr.Internal(err)
+	}
+	response.OK(c, gin.H{"write_review_url": u})
+	return nil
 }
 
 func (h *storefrontController) ListDestinations(c *gin.Context) error {
@@ -168,10 +194,12 @@ func (h *storefrontController) ListReviews(c *gin.Context) error {
 	page, limit := apictx.Page(c, 20)
 
 	data, total, err := h.review.List(c.Request.Context(), apictx.TenantID(c), service.ListReviewsFilter{
-		Tour:    c.Query("tour"),
-		Partner: c.Query("partner"),
-		Page:    page,
-		Limit:   limit,
+		Tour:       c.Query("tour"),
+		Partner:    c.Query("partner"),
+		Source:     c.Query("source"),
+		PublicOnly: true,
+		Page:       page,
+		Limit:      limit,
 	})
 	if err != nil {
 		return err

@@ -44,6 +44,11 @@ type Deps struct {
 	Upload           *service.UploadService
 	GuideApplication *service.GuideApplicationService
 	MailOutbox       *service.MailOutboxService
+
+	// GoogleReview is nil when Google reviews is off; its routes then answer 404.
+	GoogleReview *service.GoogleReviewService
+	// GoogleSyncRateLimit limits POST /admin/integrations/google/sync. Nil means none.
+	GoogleSyncRateLimit gin.HandlerFunc
 }
 
 // Register mounts the token-authenticated tenant routes onto base, which the
@@ -125,6 +130,7 @@ func Register(base *gin.RouterGroup, d Deps) {
 	reviews.POST("", content.CreateReview)
 	reviews.PUT("/:id", content.UpdateReview)
 	reviews.DELETE("/:id", content.DeleteReview)
+	reviews.PATCH("/:id/hidden", content.SetReviewHidden)
 
 	admin.Group("/bookings").PUT("/:id/status", ops.UpdateBookingStatus)
 	admin.Group("/rentals").PUT("/:id/status", ops.UpdateRentalStatus)
@@ -153,6 +159,12 @@ func Register(base *gin.RouterGroup, d Deps) {
 	// Mail log and retry: admin only, because this group is Auth("admin") and
 	// does not admit staff. Recipients are masked in the service.
 	registerMailOutbox(admin, mailLog)
+
+	googleCtl := &googleReviewsController{}
+	if d.GoogleReview != nil { // keep the interface truly nil when the feature is off
+		googleCtl.svc = d.GoogleReview
+	}
+	registerGoogleReviews(admin, googleCtl, d.GoogleSyncRateLimit)
 
 	tr := admin.Group("/translations")
 	tr.GET("", translations.List)

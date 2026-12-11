@@ -51,27 +51,27 @@ type Deps struct {
 	// the brochure surface predates modules. See tenant.Module.
 	Modules []tenant.Module
 
-	Destination     *service.DestinationService
-	Blog            *service.BlogService
-	Car             *service.CarService
-	Review          *service.ReviewService
-	Partner         *service.PartnerService
-	Package         *service.PackageService
-	Booking         *service.BookingService
-	Rental          *service.RentalService
-	AirportTransfer *service.AirportTransferService
-	ContactMessage  *service.ContactMessageService
-	Newsletter      *service.NewsletterService
-	Quote           *service.QuoteService
-	Customer        *service.CustomerService
-	Tenants         *service.TenantService
-	TenantReview    *service.TenantReviewService
-	TenantPackage   *service.TenantPackageService
-	TenantUser      *service.TenantUserService
-	PasswordReset   *service.TenantPasswordResetService
-	SitePage        *service.SitePageService
+	Destination        *service.DestinationService
+	Blog               *service.BlogService
+	Car                *service.CarService
+	Review             *service.ReviewService
+	Partner            *service.PartnerService
+	Package            *service.PackageService
+	Booking            *service.BookingService
+	Rental             *service.RentalService
+	AirportTransfer    *service.AirportTransferService
+	ContactMessage     *service.ContactMessageService
+	Newsletter         *service.NewsletterService
+	Quote              *service.QuoteService
+	Customer           *service.CustomerService
+	Tenants            *service.TenantService
+	TenantReview       *service.TenantReviewService
+	TenantPackage      *service.TenantPackageService
+	TenantUser         *service.TenantUserService
+	PasswordReset      *service.TenantPasswordResetService
+	SitePage           *service.SitePageService
 	SubscriptionStatus *service.SubscriptionStatusService
-	PlatformUser    *service.PlatformUserService
+	PlatformUser       *service.PlatformUserService
 
 	// Unsubscribe* feed the public one-click unsubscribe route. They are set
 	// only when request email is on; with an empty key the route is not mounted.
@@ -90,6 +90,9 @@ type Deps struct {
 	// rows whether or not request email is currently on.
 	MailOutbox          *service.MailOutboxService
 	GuideUploadMaxBytes int64
+
+	// GoogleReview is nil when Google reviews is off (routes land in a later task).
+	GoogleReview *service.GoogleReviewService
 }
 
 // Server is the built HTTP engine.

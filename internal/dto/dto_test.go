@@ -126,6 +126,29 @@ func TestToReviewResponse(t *testing.T) {
 	}
 }
 
+func TestNormalizeSource(t *testing.T) {
+	for in, want := range map[string]string{"": "tripadvisor", "website": "website", "google": "google", "other": "other", "tripadvisor": "tripadvisor", "bogus": "tripadvisor"} {
+		if got := models.NormalizeSource(in); got != want {
+			t.Errorf("NormalizeSource(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestToReviewResponse_Source(t *testing.T) {
+	legacy := ToReviewResponse(&models.Review{Review: map[string]string{"en": "x"}}, "en")
+	if legacy.Source != "tripadvisor" {
+		t.Errorf("empty source = %q, want tripadvisor", legacy.Source)
+	}
+	g := ToReviewResponse(&models.Review{Source: models.ReviewSourceGoogle, GoogleReviewerPhotoURL: "https://x/p.png", Review: map[string]string{"en": "x"}}, "en")
+	if g.Source != "google" || g.ReviewerPhotoURL != "https://x/p.png" {
+		t.Errorf("google = %+v", g)
+	}
+	w := CreatePublicReviewRequest{Name: "A", Star: 5, Review: "r"}.ToModel("en")
+	if w.Source != models.ReviewSourceWebsite {
+		t.Errorf("public create source = %q, want website", w.Source)
+	}
+}
+
 func TestToProjectResponse(t *testing.T) {
 	tenant := &models.Tenant{
 		Name:   "Acme Travel",

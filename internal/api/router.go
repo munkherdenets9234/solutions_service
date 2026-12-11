@@ -86,6 +86,10 @@ func (s *Server) buildEngine() *gin.Engine {
 		GuideApplication:    d.GuideApplication,
 		MailOutbox:          d.MailOutbox,
 		GuideUploadMaxBytes: d.GuideUploadMaxBytes,
+		GoogleReview:        d.GoogleReview,
+		// A sync calls Google once per page, so it gets its own small bucket
+		// rather than sharing the login one.
+		GoogleSyncRateLimit: s.limit("google-sync", 6),
 	})
 
 	// Public one-click unsubscribe, linked from request emails. Deliberately NOT

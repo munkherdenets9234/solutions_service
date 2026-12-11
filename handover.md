@@ -1,4 +1,54 @@
-# digitalservice — handover (updated 2026-10-06)
+# digitalservice — handover (updated 2026-10-18)
+
+## Google reviews (2026-12-11) — built, uncommitted, never run against Google
+
+Reviews from the agency's Google Business Profile are synced into the existing `reviews` collection, shown with a Source badge, and customers who submit on the site are offered a "Post it on Google too" step. Everything is behind a feature flag (`google_reviews` in `/readyz` features); with the env vars unset it is off, one startup WARN is logged, and all new routes answer 404.
+
+**What was built (all uncommitted)**
+- Service (this repo): `internal/config` (vars, validation, feature flag), `internal/service/google_client.go` (stdlib HTTP client), `google_review_service.go` (OAuth state, connect, location, sync, dedup), `google_sync_worker.go` (background sync, default every 6h), `internal/repository` (google connection repo, review link/state methods), `internal/models/review.go`, `pkg/secretbox` (encrypts refresh token, `Sign` for OAuth state), `internal/api/tenant/private/google_reviews.go` (admin routes under `/api/v1/admin/integrations/google/...`, `PATCH /admin/reviews/:id/hidden`), public `GET /reviews/google-link`, `internal/bootstrap` wiring, `openapi.json`, `test/api/google_reviews_test.go`, `auth_matrix_test.go`.
+- Admin repo (`src/`): `settings/` Google card, `settings/google/callback/page.tsx`, `settings/google-actions.ts`, `GoogleReviewsCard`, `GoogleLocationPicker`, `ReviewHiddenToggle`, `SourceBadge`, reviews list (Source column, filter, Hide/Show, "Removed on Google" label), review form source select.
+- Storefront repo (`src/`): `SourceBadge`, reviewer photo, `app/api/reviews/google-link/route.ts`, `WriteGoogleReviewButton`, `ReviewForm` Google step, buttons on `/reviews`, home reviews section and footer; i18n keys in en/mn/ko (`reviews.*`, `reviewForm.google_*`).
+
+**Env vars (service host; `.env.example` has placeholders only)**
+`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URL`, `GOOGLE_TOKEN_ENC_KEY` (base64 of exactly 32 random bytes; a bad key fails startup by name), `GOOGLE_SYNC_INTERVAL` (optional, default 6h, minimum 15m). The feature turns on only when all four required ones are set. Changing the enc key makes stored tokens unreadable; admins must reconnect.
+
+**Google Cloud setup checklist**
+1. Create or pick a project; configure the OAuth consent screen (app name, support email, scope for Business Profile `business.manage`; add the agency's Google account as a test user until verified).
+2. Enable the Business Profile APIs (account management, business information, and the reviews API) and submit the Business Profile API access-approval request. Access is not automatic; calls fail until Google approves it.
+3. Create an OAuth client of type **Web application**. Authorized redirect URI must be exactly `<admin origin>/settings/google/callback` and equal `GOOGLE_OAUTH_REDIRECT_URL`. The "authorized JavaScript origins" setting is not used by this server-side flow.
+
+**Render env checklist**
+- Set the four `GOOGLE_*` vars (and optionally the interval) on the service host's secret store. Never commit values or paste them in chat.
+- Redeploy; check `/readyz` shows `google_reviews` on. Pushing/deploying needs owner approval.
+
+**How the admin connects**
+Admin (not staff) opens Settings, Google card, "Connect Google", approves on Google, lands on `/settings/google/callback`, picks a location from the list, and the card shows connected with last sync. "Sync now" is rate limited. The location picker is only offered right after the callback; "choose location" on a connected-but-unselected card restarts OAuth. A revoked token flips the card to a reconnect banner (sync stops until reconnect). Disconnect does not revoke the token at Google.
+
+**Source badge semantics**
+`source` is `website`, `tripadvisor`, `google` or `other`. An empty or missing source is shown as TripAdvisor (existing rows are older TripAdvisor imports). No backfill has been run; stamping old rows explicitly needs the owner's approval. Google rows are managed by sync: create/update strip Google fields, only Hide/Show (`hidden`) is editable. Reviews removed on Google are flagged `google_removed` and hidden from the public list; an empty fetch never removes anything.
+
+**Submit-on-site, then "Post it on Google too" (manual)**
+Google has no API to post a review for a customer. After submitting on the site the customer sees a step that copies their text and opens the Google write-review link (`https://search.google.com/local/writereview?placeid=...`) in a new tab; they paste and post themselves. Dedup limits: when sync later brings the Google copy, it is matched to the website review only by same reviewer name (case-insensitive exact) plus same star rating; edited names, different ratings or nicknames will show twice. Matched website rows get `also_on_google`. Clipboard failure is silent.
+
+**Not verified**
+- No live Google call has ever been made (no OAuth consent, no location list, no sync). Tests use stubs.
+- Google endpoints and JSON field names (v4 reviews, account/business-information locations, token endpoint) were written from memory and the plan, not checked against current Google docs.
+- No browser check of the admin UI or the storefront UI (checklists are in the task 2, 3, 12 and 13 reports in `.superpowers/sdd/2026-12-11-google-reviews/`).
+- Nothing is committed. The pre-commit hook is blocked by a broken local semgrep Python env (opentelemetry ImportError) and by govulncheck stdlib findings because `go.mod`/`go.sum` are staged. Do not bypass with `--no-verify`; fix the env or toolchain.
+- The sync rate limiter (`google-sync`, 6/min) is wired but untested (limiter is off in the test config); the callback "wrong user" case is covered at service level only; `-race` unavailable (cgo disabled).
+- Flaky pre-existing test `TestPublicReviewIncludesCustomerAvatar` (random ObjectID containing "999" trips a leak check at `review_service_test.go:186`); passes on rerun, unrelated.
+- Plan and spec: `docs/superpowers/plans/2026-12-11-google-reviews.md`.
+
+## Status 2026-10-18 (read first; supersedes the branch, push and exposure notes below)
+
+Taken from git state and commit messages on 2026-10-18; tests were not re-run for this update.
+
+- Branch `master`, tracking `origin/master`. Pushing works now: PR #8 (`36f0857`, 2026-10-12) is merged. The old "pushing is blocked", "unpushed commits" and `feat/guide-recruitment` notes below are history.
+- PR #8 contents: `9d56e02` admin and platform read routes now require a bearer token (this removes the older exposures "tenant admin reads need only the API key" and public `GET /platform/tenants` and `/platform/admins`, per the commit message; not re-tested here); `8301c23` `test/api` now runs against `TEST_MONGO_URI` with a Tenant Core stub; govulncheck dependency fixes.
+- Still open from below: `/login` answers differently for an unknown email (rate limited); the reset does not end signed-in sessions; the superadmin password in `.env` does not match the stored hash.
+- Local change: `AGENTS.md` modified, not committed. Look at the diff before committing it.
+- E&S Discovery Mongolia subscription ends **2026-10-20** (see below), two days after this update. Check Tenant Core before that date; writes return 402 after it. The plan question (`starter` or `travel-pro`) was still open.
+- Cross-solution summary: `..\..\HANDOVER.md`.
 
 ## Latest state (2026-10-06) — read this first; it supersedes everything below where they differ
 

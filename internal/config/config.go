@@ -74,6 +74,18 @@ type Config struct {
 	MailUnsubscribeKey string
 	PublicBaseURL      string
 	AdminBaseURL       string
+
+	// Google reviews is opt-in: it is on only when all four of the OAuth client
+	// id, secret, redirect URL and token encryption key are set and the key is
+	// valid. Some set but not all fails Validate by name. GoogleTokenEncKey is
+	// base64 of exactly 32 bytes (AES-256). GoogleSyncInterval defaults to 6h
+	// and may not be below 15m.
+	GoogleOAuthClientID     string
+	GoogleOAuthClientSecret string
+	GoogleOAuthRedirectURL  string
+	GoogleTokenEncKey       string
+	GoogleSyncInterval      time.Duration
+
 	// How long an entitlement is trusted, and how long a stale one may still
 	// be served once tenantcore stops answering. The grace window is the
 	// difference between a platform blip and an outage for every tenant.
@@ -184,6 +196,28 @@ func (c Config) RequestEmailEnabled() bool {
 	return c.MailRequested() && c.PasswordResetEnabled()
 }
 
+// googleKeyValid reports whether key is base64 of exactly 32 bytes.
+func googleKeyValid(key string) bool {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
+	return err == nil && len(raw) == 32
+}
+
+// googleReviewsRequested reports whether any Google reviews variable is set.
+func (c Config) googleReviewsRequested() bool {
+	return c.GoogleOAuthClientID != "" || c.GoogleOAuthClientSecret != "" ||
+		c.GoogleOAuthRedirectURL != "" || c.GoogleTokenEncKey != ""
+}
+
+// GoogleReviewsEnabled reports whether Google reviews sync is on: all four
+// settings are present and the encryption key is a valid 32-byte key.
+func (c Config) GoogleReviewsEnabled() bool {
+	return c.GoogleOAuthClientID != "" && c.GoogleOAuthClientSecret != "" &&
+		c.GoogleOAuthRedirectURL != "" && googleKeyValid(c.GoogleTokenEncKey)
+}
+
+// MinGoogleSyncInterval is the shortest allowed GOOGLE_SYNC_INTERVAL.
+const MinGoogleSyncInterval = 15 * time.Minute
+
 // NormalizeBaseURL checks that raw is an https origin (scheme https, a host,
 // no userinfo, no path other than "/", no query, no fragment) and returns it
 // without a trailing slash. The error never contains the value.
@@ -272,6 +306,12 @@ func (c Config) Features() []Feature {
 			Enabled: c.RequestEmailEnabled(),
 			Detail: "MAIL_UNSUBSCRIBE_KEY, PUBLIC_BASE_URL and ADMIN_BASE_URL are not set (request email is opt-in; " +
 				"set all three) - staff are not emailed when a booking, rental, transfer or guide application arrives",
+		},
+		{
+			Name:    "google_reviews",
+			Enabled: c.GoogleReviewsEnabled(),
+			Detail: "GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REDIRECT_URL and GOOGLE_TOKEN_ENC_KEY " +
+				"are not all set (Google reviews is opt-in; set all four) - Google reviews are not connected or synced",
 		},
 		{
 			Name:    "tenantcore_admin_users",
@@ -372,6 +412,28 @@ func (c Config) Validate() error {
 			}
 		}
 	}
+	// Google reviews is opt-in: if any of the four is set, all four must be
+	// valid. Messages name the variable, never the value.
+	if c.googleReviewsRequested() {
+		for _, v := range []struct{ name, val string }{
+			{"GOOGLE_OAUTH_CLIENT_ID", c.GoogleOAuthClientID},
+			{"GOOGLE_OAUTH_CLIENT_SECRET", c.GoogleOAuthClientSecret},
+			{"GOOGLE_OAUTH_REDIRECT_URL", c.GoogleOAuthRedirectURL},
+			{"GOOGLE_TOKEN_ENC_KEY", c.GoogleTokenEncKey},
+		} {
+			if strings.TrimSpace(v.val) == "" {
+				problems = append(problems, v.name+" is required when Google reviews is configured (the four Google variables go together)")
+			}
+		}
+		if c.GoogleTokenEncKey != "" && !googleKeyValid(c.GoogleTokenEncKey) {
+			problems = append(problems, "GOOGLE_TOKEN_ENC_KEY must be base64 that decodes to exactly 32 bytes")
+		}
+	}
+	// A zero interval means "not set" (Load applies the 6h default); a negative
+	// one is how Load reports an unparseable GOOGLE_SYNC_INTERVAL.
+	if c.GoogleSyncInterval != 0 && c.GoogleSyncInterval < MinGoogleSyncInterval {
+		problems = append(problems, "GOOGLE_SYNC_INTERVAL must be a duration of at least 15m (for example 6h)")
+	}
 	if c.TenantResolveRatePerMinute < 1 {
 		problems = append(problems, "TENANT_RESOLVE_RATE_PER_MINUTE must be at least 1")
 	}
@@ -414,6 +476,12 @@ func Load() *Config {
 		AdminBaseURL:            getEnv("ADMIN_BASE_URL", ""),
 		TrustedProxies:          ParseTrustedProxies(getEnv("TRUSTED_PROXIES", "")),
 
+		GoogleOAuthClientID:     getEnv("GOOGLE_OAUTH_CLIENT_ID", ""),
+		GoogleOAuthClientSecret: getEnv("GOOGLE_OAUTH_CLIENT_SECRET", ""),
+		GoogleOAuthRedirectURL:  getEnv("GOOGLE_OAUTH_REDIRECT_URL", ""),
+		GoogleTokenEncKey:       getEnv("GOOGLE_TOKEN_ENC_KEY", ""),
+		GoogleSyncInterval:      getEnvDuration("GOOGLE_SYNC_INTERVAL", 6*time.Hour),
+
 		LegacyTenantResolver:       strings.ToLower(getEnv("TENANT_RESOLVER", "")),
 		TenantResolveRatePerMinute: getEnvInt("TENANT_RESOLVE_RATE_PER_MINUTE", 600),
 		TenantResolveBurst:         getEnvInt("TENANT_RESOLVE_BURST", 120),
@@ -445,6 +513,20 @@ func getEnvInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// getEnvDuration parses a Go duration. An unparseable value yields -1 (not the
+// fallback) so Validate rejects it by name instead of silently ignoring it.
+func getEnvDuration(key string, fallback time.Duration) time.Duration {
+	v := getEnv(key, "")
+	if v == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return -1
+	}
+	return d
 }
 
 func getEnvBool(key string, fallback bool) bool {

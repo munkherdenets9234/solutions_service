@@ -63,6 +63,11 @@ type App struct {
 	// has returned. Both are nil when request email is off.
 	mailCancel context.CancelFunc
 	mailDone   chan struct{}
+
+	// googleCancel and googleDone are the same pair for the Google sync worker;
+	// nil when Google reviews is off.
+	googleCancel context.CancelFunc
+	googleDone   chan struct{}
 }
 
 // mailRunner is the background mail worker. *service.MailWorker is the real one.
@@ -97,6 +102,40 @@ func (a *App) stopMailWorker() {
 	case <-a.mailDone:
 	case <-time.After(mailStopTimeout):
 		a.Log.Error("request email worker did not stop in time; shutting down anyway",
+			zap.Duration("waited", mailStopTimeout))
+	}
+}
+
+// startGoogleWorker runs the Google sync worker until Close.
+func (a *App) startGoogleWorker(r mailRunner) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	a.googleCancel, a.googleDone = cancel, done
+	go func() {
+		defer close(done)
+		r.Run(ctx)
+	}()
+}
+
+// startGoogleWorkerIfSet compares the concrete pointer: a nil *GoogleSyncWorker
+// in the mailRunner interface would be non-nil and Run would be called on it.
+func (a *App) startGoogleWorkerIfSet(w *service.GoogleSyncWorker) {
+	if w == nil {
+		return
+	}
+	a.startGoogleWorker(w)
+}
+
+// stopGoogleWorker cancels the worker and waits for Run, up to mailStopTimeout.
+func (a *App) stopGoogleWorker() {
+	if a.googleCancel == nil {
+		return
+	}
+	a.googleCancel()
+	select {
+	case <-a.googleDone:
+	case <-time.After(mailStopTimeout):
+		a.Log.Error("google sync worker did not stop in time; shutting down anyway",
 			zap.Duration("waited", mailStopTimeout))
 	}
 }
@@ -219,6 +258,7 @@ func NewForDatabase(ctx context.Context, cfg *config.Config, db *mongo.Database,
 		Upload:              svcs.upload,
 		GuideApplication:    svcs.guideApplication,
 		MailOutbox:          svcs.mailOutbox,
+		GoogleReview:        svcs.googleReview,
 		GuideUploadMaxBytes: cfg.UploadMaxBytes,
 
 		UnsubscribeKey:    svcs.unsubKey,
@@ -242,6 +282,7 @@ func NewForDatabase(ctx context.Context, cfg *config.Config, db *mongo.Database,
 	if svcs.mailWorker != nil {
 		app.startMailWorker(svcs.mailWorker)
 	}
+	app.startGoogleWorkerIfSet(svcs.googleWorker)
 	return app, nil
 }
 
@@ -284,6 +325,7 @@ func (a *App) Run() error {
 
 // Close releases everything New acquired.
 func (a *App) Close(ctx context.Context) {
+	a.stopGoogleWorker()
 	a.stopMailWorker() // before anything the worker's sends could still need
 	if a.limiter != nil {
 		a.limiter.Close()

@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"encoding/base64"
 	"errors"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/eandstravel/digitalservice/internal/repository"
 	"github.com/eandstravel/digitalservice/internal/service"
 	"github.com/eandstravel/digitalservice/internal/tenantresolve"
+	"github.com/eandstravel/digitalservice/pkg/secretbox"
 	"github.com/eandstravel/digitalservice/pkg/token"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.uber.org/zap"
@@ -46,6 +48,7 @@ type repos struct {
 	sitePage         *repository.SitePageRepo
 	platformUser     *repository.PlatformUserRepo
 	mailOutbox       *repository.MailOutboxRepo
+	googleConn       *repository.GoogleConnectionRepo
 }
 
 func newRepos(db *mongo.Database) repos {
@@ -73,6 +76,7 @@ func newRepos(db *mongo.Database) repos {
 		sitePage:         repository.NewSitePageRepo(db),
 		platformUser:     repository.NewPlatformUserRepo(db),
 		mailOutbox:       repository.NewMailOutboxRepo(db),
+		googleConn:       repository.NewGoogleConnectionRepo(db),
 	}
 }
 
@@ -128,6 +132,12 @@ type services struct {
 	// Held so NewForDatabase can start it and App.Close stop it.
 	mailWorker *service.MailWorker
 
+	// googleReview and googleWorker are nil when Google reviews is off (see
+	// buildGoogleReviews). googleReview goes to the API deps; the worker is
+	// started by NewForDatabase and stopped by App.Close.
+	googleReview *service.GoogleReviewService
+	googleWorker *service.GoogleSyncWorker
+
 	// unsubKey, unsubUsers and unsubOutbox back the public unsubscribe route.
 	// Set only when request email is on (see wireUnsubscribe); otherwise the
 	// key is nil and the interfaces are true nils, so the route is not mounted.
@@ -158,6 +168,9 @@ func newServices(r repos, tokenMaker *token.Maker, cfg *config.Config, log *zap.
 	// ONE mail client, shared by password reset and request email.
 	mailClient := notify.NewClient(notify.Config{BaseURL: cfg.TenantcoreURL, ServiceKey: cfg.TenantcoreServiceKey})
 	reqNotifier, mailWorker := buildRequestMail(cfg, r, mailClient, tenantResolveClient, log)
+
+	warnGoogleReviewsOff(cfg, log)
+	googleSvc, googleWorker := buildGoogleReviews(cfg, r, log)
 
 	// ONE upload service, shared by POST /admin/uploads and manual customers.
 	uploadSvc := buildUpload(cfg, log)
@@ -204,6 +217,9 @@ func newServices(r repos, tokenMaker *token.Maker, cfg *config.Config, log *zap.
 		upload: uploadSvc,
 
 		mailWorker: mailWorker,
+
+		googleReview: googleSvc,
+		googleWorker: googleWorker,
 	}
 	wireNotifier(&s, reqNotifier)
 	wireUnsubscribe(&s, reqNotifier, cfg, r)
@@ -245,6 +261,44 @@ func buildRequestMail(cfg *config.Config, r repos, mail *notify.Client, ids *ten
 	worker := service.NewMailWorker(r.mailOutbox, mail, r.tenantUser, time.Now, log)
 	log.Info("request email ready - staff are emailed through tenantcore when a request arrives")
 	return notifier, worker
+}
+
+// warnGoogleReviewsOff logs one startup WARN when Google reviews is off. Off is
+// a supported state (config.Features reports it on /readyz as google_reviews).
+func warnGoogleReviewsOff(cfg *config.Config, log *zap.Logger) {
+	if cfg.GoogleReviewsEnabled() {
+		return
+	}
+	log.Warn("google reviews is OFF - tenants cannot connect Google or sync reviews; " +
+		"to turn it on set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REDIRECT_URL and GOOGLE_TOKEN_ENC_KEY")
+}
+
+// buildGoogleReviews returns the Google reviews service and its sync worker, or
+// two nils when the feature is off or its key cannot be used. Off is a
+// supported state: startup succeeds and no Google route or worker exists. The
+// results are concrete pointers; callers compare them to nil before storing
+// them in an interface.
+func buildGoogleReviews(cfg *config.Config, r repos, log *zap.Logger) (*service.GoogleReviewService, *service.GoogleSyncWorker) {
+	if !cfg.GoogleReviewsEnabled() {
+		return nil, nil
+	}
+	key, err := base64.StdEncoding.DecodeString(cfg.GoogleTokenEncKey)
+	if err != nil {
+		log.Error("google reviews unavailable - GOOGLE_TOKEN_ENC_KEY is not valid base64")
+		return nil, nil
+	}
+	box, err := secretbox.New(key)
+	if err != nil {
+		log.Error("google reviews unavailable - GOOGLE_TOKEN_ENC_KEY was rejected (it must be base64 of 32 bytes)")
+		return nil, nil
+	}
+	client := service.NewGoogleHTTPClient(cfg.GoogleOAuthClientID, cfg.GoogleOAuthClientSecret,
+		cfg.GoogleOAuthRedirectURL, nil, service.GoogleBaseURLs{})
+	svc := service.NewGoogleReviewService(client, r.googleConn, r.review, box, log)
+	worker := service.NewGoogleSyncWorker(svc, r.googleConn, cfg.GoogleSyncInterval, log)
+	log.Info("google reviews ready - connected tenants sync on a schedule",
+		zap.Duration("interval", cfg.GoogleSyncInterval))
+	return svc, worker
 }
 
 // wireNotifier hands the notifier to the four request services. A nil notifier

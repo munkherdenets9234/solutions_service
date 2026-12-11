@@ -120,8 +120,27 @@ func NewReviewService(repo *repository.ReviewRepo, tenantUserRepo *repository.Te
 type ListReviewsFilter struct {
 	Tour    string
 	Partner string
-	Page    int
-	Limit   int
+	// Source filters by badge; tripadvisor also matches reviews with no
+	// stored source.
+	Source string
+	// PublicOnly excludes hidden and google_removed reviews.
+	PublicOnly bool
+	Page       int
+	Limit      int
+}
+
+// validateSource accepts the sources an admin or visitor may set. Google is
+// reserved for the sync.
+func validateSource(v interface{}) error {
+	s, ok := v.(string)
+	if !ok {
+		return apierr.ValidationFailed("source must be website, tripadvisor or other")
+	}
+	switch s {
+	case models.ReviewSourceWebsite, models.ReviewSourceTripadvisor, models.ReviewSourceOther:
+		return nil
+	}
+	return apierr.ValidationFailed("source must be website, tripadvisor or other")
 }
 
 func (s *ReviewService) List(ctx context.Context, tenantID primitive.ObjectID, f ListReviewsFilter) ([]*models.Review, int64, error) {
@@ -131,6 +150,17 @@ func (s *ReviewService) List(ctx context.Context, tenantID primitive.ObjectID, f
 	}
 	if f.Partner != "" {
 		filter["related_partner"] = f.Partner
+	}
+	switch f.Source {
+	case "":
+	case models.ReviewSourceTripadvisor:
+		filter["source"] = bson.M{"$nin": []string{models.ReviewSourceWebsite, models.ReviewSourceGoogle, models.ReviewSourceOther}}
+	default:
+		filter["source"] = f.Source
+	}
+	if f.PublicOnly {
+		filter["hidden"] = bson.M{"$ne": true}
+		filter["google_removed"] = bson.M{"$ne": true}
 	}
 
 	if f.Page < 1 {
@@ -203,7 +233,37 @@ func (s *ReviewService) resolveLastEditedBy(ctx context.Context, tenantID primit
 	return nil
 }
 
+// googleManagedFields are written only by the Google sync (or, for hidden, by
+// SetHidden). A client body must never set them.
+var googleManagedFields = []string{
+	"google_review_id", "google_removed", "hidden", "also_on_google",
+	"linked_google_review_id", "google_update_time", "google_reviewer_photo_url",
+}
+
+// SetHidden shows or hides one review on the public site. It is the only path
+// that changes the hidden flag.
+func (s *ReviewService) SetHidden(ctx context.Context, tenantID primitive.ObjectID, idStr string, hidden bool, userID *primitive.ObjectID) error {
+	id, err := primitive.ObjectIDFromHex(idStr)
+	if err != nil {
+		return apierr.BadRequest("invalid id")
+	}
+	if _, err := s.repo.FindByID(ctx, tenantID, id); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return apierr.NotFound("review not found")
+		}
+		return apierr.Internal(err)
+	}
+	return s.repo.Update(ctx, tenantID, id, bson.M{"hidden": hidden}, userID)
+}
+
 func (s *ReviewService) Create(ctx context.Context, tenantID primitive.ObjectID, rev *models.Review, userID *primitive.ObjectID) error {
+	rev.GoogleReviewID, rev.GoogleRemoved, rev.Hidden, rev.AlsoOnGoogle = "", false, false, false
+	rev.LinkedGoogleReviewID, rev.GoogleUpdateTime, rev.GoogleReviewerPhotoURL = "", nil, ""
+	if rev.Source != "" {
+		if err := validateSource(rev.Source); err != nil {
+			return err
+		}
+	}
 	if rev.Star < 1 || rev.Star > 5 {
 		return apierr.BadRequest("star must be between 1 and 5")
 	}
@@ -222,10 +282,61 @@ func (s *ReviewService) Create(ctx context.Context, tenantID primitive.ObjectID,
 	return s.repo.Create(ctx, tenantID, rev, userID)
 }
 
+// checkGoogleRowEdit refuses changes to the fields the Google sync owns. A
+// value equal to the stored one is accepted as a no-op.
+func checkGoogleRowEdit(stored *models.Review, update bson.M) error {
+	locked := apierr.ValidationFailed("rating, text, customer and source of a Google review cannot be changed")
+	if v, ok := update["source"]; ok && v != models.ReviewSourceGoogle {
+		return locked
+	}
+	if v, ok := update["star"]; ok {
+		if f, isNum := v.(float64); !isNum || int(f) != stored.Star {
+			return locked
+		}
+	}
+	if v, ok := update["related_customer"]; ok {
+		if s, isStr := v.(string); !isStr || s != stored.RelatedCustomer {
+			return locked
+		}
+	}
+	if _, ok := update["customer_id"]; ok {
+		return locked
+	}
+	if v, ok := update["review"]; ok {
+		got := map[string]string{}
+		switch m := v.(type) {
+		case map[string]string:
+			got = m
+		case map[string]interface{}:
+			for k, x := range m {
+				xs, isStr := x.(string)
+				if !isStr {
+					return locked
+				}
+				got[k] = xs
+			}
+		default:
+			return locked
+		}
+		if len(got) != len(stored.Review) {
+			return locked
+		}
+		for k, x := range got {
+			if y, ok := stored.Review[k]; !ok || y != x {
+				return locked
+			}
+		}
+	}
+	return nil
+}
+
 func (s *ReviewService) Update(ctx context.Context, tenantID primitive.ObjectID, idStr string, update bson.M, userID *primitive.ObjectID) error {
 	id, err := primitive.ObjectIDFromHex(idStr)
 	if err != nil {
 		return apierr.BadRequest("invalid id")
+	}
+	for _, k := range googleManagedFields {
+		delete(update, k)
 	}
 	// A JSON body decodes numbers into float64 in a bson.M.
 	if v, ok := update["star"]; ok {
@@ -234,8 +345,23 @@ func (s *ReviewService) Update(ctx context.Context, tenantID primitive.ObjectID,
 			return apierr.BadRequest("star must be between 1 and 5")
 		}
 	}
-	if _, err := s.repo.FindByID(ctx, tenantID, id); err != nil {
+	if v, ok := update["source"]; ok {
+		if err := validateSource(v); err != nil {
+			return err
+		}
+	}
+	stored, err := s.repo.FindByID(ctx, tenantID, id)
+	if err != nil {
 		return apierr.NotFound("review not found")
+	}
+	if stored.Source == models.ReviewSourceGoogle {
+		if err := checkGoogleRowEdit(stored, update); err != nil {
+			return err
+		}
+		// Unchanged values are no-ops; drop them so only editable fields persist.
+		for _, k := range []string{"source", "star", "review", "related_customer"} {
+			delete(update, k)
+		}
 	}
 	// The update is a client-supplied map: refuse operator keys and dotted
 	// paths under customer_id, which would bypass the ownership check below.

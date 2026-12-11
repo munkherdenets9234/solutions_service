@@ -84,6 +84,10 @@ type Deps struct {
 	GuideApplication    *service.GuideApplicationService
 	MailOutbox          *service.MailOutboxService
 	GuideUploadMaxBytes int64
+
+	// GoogleReview is nil when Google reviews is off.
+	GoogleReview        *service.GoogleReviewService
+	GoogleSyncRateLimit gin.HandlerFunc
 }
 
 // Register mounts the tenant audience onto base.
@@ -121,6 +125,7 @@ func Register(base *gin.RouterGroup, d Deps) {
 		SubscriptionStatus:  d.SubscriptionStatus,
 		GuideApplication:    d.GuideApplication,
 		GuideUploadMaxBytes: d.GuideUploadMaxBytes,
+		GoogleReview:        d.GoogleReview,
 		Subscription:        subscription,
 		AuthRateLimit:       d.AuthRateLimit,
 		LeadRateLimit:       d.LeadRateLimit,
@@ -156,5 +161,8 @@ func Register(base *gin.RouterGroup, d Deps) {
 		Upload:           d.Upload,
 		MailOutbox:       d.MailOutbox,
 		GuideApplication: d.GuideApplication,
+
+		GoogleReview:        d.GoogleReview,
+		GoogleSyncRateLimit: d.GoogleSyncRateLimit,
 	})
 }

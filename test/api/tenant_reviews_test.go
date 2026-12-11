@@ -164,3 +164,65 @@ func TestTenantReviews(t *testing.T) {
 		}
 	})
 }
+
+func TestPublicCreateReview_SetsWebsiteSource(t *testing.T) {
+	db := testutil.StartMongo(t)
+	app := testutil.NewApp(t, db)
+	superadmin := testutil.SuperadminToken(t, app)
+	tn := testutil.NewTenant(t, app, superadmin, "sourceco")
+
+	resp := testutil.Do(t, app, http.MethodPost, "/api/v1/reviews", testutil.ReqOpts{
+		APIKey: tn.APIKey,
+		Body:   map[string]interface{}{"name": "Visitor", "star": 5, "review": "Lovely", "source": "google"},
+	})
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("want 201, got %d: %s", resp.Status, resp.Raw)
+	}
+	if got := resp.Data()["source"]; got != "website" {
+		t.Errorf("source = %v, want website", got)
+	}
+
+	list := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews?source=website", testutil.ReqOpts{APIKey: tn.APIKey})
+	items, _ := list.Body["data"].([]interface{})
+	if list.Status != http.StatusOK || len(items) != 1 {
+		t.Fatalf("source=website list: %d %s", list.Status, list.Raw)
+	}
+	if m, _ := items[0].(map[string]interface{}); m["source"] != "website" {
+		t.Errorf("list source = %v", m["source"])
+	}
+	other := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews?source=google", testutil.ReqOpts{APIKey: tn.APIKey})
+	if items, _ := other.Body["data"].([]interface{}); len(items) != 0 {
+		t.Errorf("source=google list should be empty, got %d", len(items))
+	}
+}
+
+func TestAdminReview_RejectsGoogleSource(t *testing.T) {
+	db := testutil.StartMongo(t)
+	app := testutil.NewApp(t, db)
+	superadmin := testutil.SuperadminToken(t, app)
+	tn := testutil.NewTenant(t, app, superadmin, "adminsrcco")
+
+	for _, src := range []string{"google", "bogus"} {
+		resp := testutil.Do(t, app, http.MethodPost, "/api/v1/admin/reviews", testutil.ReqOpts{
+			Token: tn.AdminToken, APIKey: tn.APIKey,
+			Body: map[string]interface{}{"star": 5, "review": map[string]string{"en": "ok"}, "source": src},
+		})
+		if resp.Status != http.StatusUnprocessableEntity {
+			t.Errorf("create source=%s: want 422, got %d: %s", src, resp.Status, resp.Raw)
+		}
+	}
+	ok := testutil.Do(t, app, http.MethodPost, "/api/v1/admin/reviews", testutil.ReqOpts{
+		Token: tn.AdminToken, APIKey: tn.APIKey,
+		Body: map[string]interface{}{"star": 5, "review": map[string]string{"en": "ok"}, "source": "other"},
+	})
+	if ok.Status != http.StatusCreated {
+		t.Fatalf("create source=other: %d %s", ok.Status, ok.Raw)
+	}
+	id, _ := ok.Data()["id"].(string)
+	up := testutil.Do(t, app, http.MethodPut, "/api/v1/admin/reviews/"+id, testutil.ReqOpts{
+		Token: tn.AdminToken, APIKey: tn.APIKey, Body: map[string]interface{}{"source": "google"},
+	})
+	if up.Status != http.StatusUnprocessableEntity {
+		t.Errorf("update source=google: want 422, got %d: %s", up.Status, up.Raw)
+	}
+}

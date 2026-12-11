@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eandstravel/digitalservice/internal/dto"
 	"github.com/eandstravel/digitalservice/internal/models"
@@ -18,6 +19,7 @@ type fakeReviewStore struct {
 	created []*models.Review
 	byID    map[primitive.ObjectID]*models.Review
 	updates []bson.M
+	filters []bson.M
 }
 
 func (f *fakeReviewStore) Create(_ context.Context, tenantID primitive.ObjectID, r *models.Review, _ *primitive.ObjectID) error {
@@ -26,7 +28,8 @@ func (f *fakeReviewStore) Create(_ context.Context, tenantID primitive.ObjectID,
 	f.created = append(f.created, r)
 	return nil
 }
-func (f *fakeReviewStore) FindAll(context.Context, primitive.ObjectID, bson.M, int, int) ([]*models.Review, int64, error) {
+func (f *fakeReviewStore) FindAll(_ context.Context, _ primitive.ObjectID, filter bson.M, _, _ int) ([]*models.Review, int64, error) {
+	f.filters = append(f.filters, filter)
 	return nil, 0, nil
 }
 func (f *fakeReviewStore) FindByID(_ context.Context, _ primitive.ObjectID, id primitive.ObjectID) (*models.Review, error) {
@@ -243,5 +246,172 @@ func TestPublicReviewListSurvivesAvatarLookupFailure(t *testing.T) {
 	avatars := svc.PublicAvatars(context.Background(), tenant, []*models.Review{{CustomerID: &id}})
 	if len(avatars) != 0 {
 		t.Fatal("expected no avatars on failure")
+	}
+}
+
+func TestReviewList_PublicOnlyHidesHiddenAndRemoved(t *testing.T) {
+	store := &fakeReviewStore{}
+	svc := &ReviewService{repo: store}
+	tenant := primitive.NewObjectID()
+	if _, _, err := svc.List(context.Background(), tenant, ListReviewsFilter{PublicOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	f := store.filters[0]
+	if f["hidden"] == nil || f["google_removed"] == nil {
+		t.Fatalf("public filter must exclude hidden and google_removed: %v", f)
+	}
+	if _, _, err := svc.List(context.Background(), tenant, ListReviewsFilter{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.filters[1]["hidden"]; ok {
+		t.Fatalf("admin filter must not hide: %v", store.filters[1])
+	}
+}
+
+func TestReviewList_SourceFilter(t *testing.T) {
+	store := &fakeReviewStore{}
+	svc := &ReviewService{repo: store}
+	tenant := primitive.NewObjectID()
+	if _, _, err := svc.List(context.Background(), tenant, ListReviewsFilter{Source: "google"}); err != nil {
+		t.Fatal(err)
+	}
+	if store.filters[0]["source"] != "google" {
+		t.Fatalf("google filter: %v", store.filters[0])
+	}
+	if _, _, err := svc.List(context.Background(), tenant, ListReviewsFilter{Source: "tripadvisor"}); err != nil {
+		t.Fatal(err)
+	}
+	if store.filters[1]["source"] == "tripadvisor" || store.filters[1]["source"] == nil {
+		t.Fatalf("tripadvisor filter must also match empty/missing: %v", store.filters[1])
+	}
+}
+
+func TestReviewCreate_RejectsGoogleSource(t *testing.T) {
+	store := &fakeReviewStore{}
+	svc := &ReviewService{repo: store}
+	tenant := primitive.NewObjectID()
+	for _, src := range []string{"google", "bogus"} {
+		err := svc.Create(context.Background(), tenant, &models.Review{Star: 5, Review: reviewBody(), Source: src}, nil)
+		assertStatus(t, err, http.StatusUnprocessableEntity)
+	}
+	for _, src := range []string{"", "website", "tripadvisor", "other"} {
+		if err := svc.Create(context.Background(), tenant, &models.Review{Star: 5, Review: reviewBody(), Source: src}, nil); err != nil {
+			t.Fatalf("source %q: %v", src, err)
+		}
+	}
+	if len(store.created) != 4 {
+		t.Fatalf("created %d, want 4", len(store.created))
+	}
+}
+
+func TestReviewUpdate_RejectsGoogleSource(t *testing.T) {
+	tenant := primitive.NewObjectID()
+	rev := &models.Review{ID: primitive.NewObjectID(), TenantID: tenant}
+	store := &fakeReviewStore{byID: map[primitive.ObjectID]*models.Review{rev.ID: rev}}
+	svc := &ReviewService{repo: store}
+	for _, v := range []interface{}{"google", "bogus", 5} {
+		err := svc.Update(context.Background(), tenant, rev.ID.Hex(), bson.M{"source": v}, nil)
+		assertStatus(t, err, http.StatusUnprocessableEntity)
+	}
+	if err := svc.Update(context.Background(), tenant, rev.ID.Hex(), bson.M{"source": "other"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.updates) != 1 {
+		t.Fatalf("updates = %d, want 1", len(store.updates))
+	}
+}
+
+func TestReviewCreate_StripsGoogleManagedFields(t *testing.T) {
+	store := &fakeReviewStore{}
+	svc := &ReviewService{repo: store}
+	now := time.Now()
+	rev := &models.Review{
+		Star: 5, Review: reviewBody(),
+		GoogleReviewID: "accounts/1/reviews/2", GoogleRemoved: true, Hidden: true, AlsoOnGoogle: true,
+		LinkedGoogleReviewID: "x", GoogleUpdateTime: &now, GoogleReviewerPhotoURL: "https://x.test/p.png",
+	}
+	if err := svc.Create(context.Background(), primitive.NewObjectID(), rev, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := store.created[0]
+	if got.GoogleReviewID != "" || got.GoogleRemoved || got.Hidden || got.AlsoOnGoogle ||
+		got.LinkedGoogleReviewID != "" || got.GoogleUpdateTime != nil || got.GoogleReviewerPhotoURL != "" {
+		t.Fatalf("google-managed fields survived create: %+v", got)
+	}
+}
+
+func TestReviewUpdate_StripsGoogleManagedFields(t *testing.T) {
+	tenant := primitive.NewObjectID()
+	rev := &models.Review{ID: primitive.NewObjectID(), TenantID: tenant}
+	store := &fakeReviewStore{byID: map[primitive.ObjectID]*models.Review{rev.ID: rev}}
+	svc := &ReviewService{repo: store}
+	body := bson.M{"star": float64(4)}
+	for _, k := range googleManagedFields {
+		body[k] = "x"
+	}
+	if err := svc.Update(context.Background(), tenant, rev.ID.Hex(), body, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.updates) != 1 || len(store.updates[0]) != 1 {
+		t.Fatalf("update should carry only star, got %v", store.updates)
+	}
+}
+
+func TestReviewSetHidden(t *testing.T) {
+	tenant := primitive.NewObjectID()
+	rev := &models.Review{ID: primitive.NewObjectID(), TenantID: tenant}
+	store := &fakeReviewStore{byID: map[primitive.ObjectID]*models.Review{rev.ID: rev}}
+	svc := &ReviewService{repo: store}
+	if err := svc.SetHidden(context.Background(), tenant, rev.ID.Hex(), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.updates) != 1 || store.updates[0]["hidden"] != true {
+		t.Fatalf("updates = %v", store.updates)
+	}
+	assertStatus(t, svc.SetHidden(context.Background(), tenant, primitive.NewObjectID().Hex(), true, nil), http.StatusNotFound)
+	assertStatus(t, svc.SetHidden(context.Background(), tenant, "nope", true, nil), http.StatusBadRequest)
+}
+
+func TestReviewUpdate_GoogleRowLocksSyncedFields(t *testing.T) {
+	tenant := primitive.NewObjectID()
+	newSvc := func() (*ReviewService, *fakeReviewStore, string) {
+		rev := &models.Review{
+			ID: primitive.NewObjectID(), TenantID: tenant, Source: models.ReviewSourceGoogle,
+			Star: 4, Review: map[string]string{"en": "nice"}, RelatedCustomer: "Ann",
+		}
+		store := &fakeReviewStore{byID: map[primitive.ObjectID]*models.Review{rev.ID: rev}}
+		return &ReviewService{repo: store}, store, rev.ID.Hex()
+	}
+	forbidden := []bson.M{
+		{"source": "other"},
+		{"star": float64(5)},
+		{"review": map[string]interface{}{"en": "edited"}},
+		{"review": map[string]interface{}{}},
+		{"related_customer": "Bob"},
+		{"related_customer": ""},
+		{"customer_id": primitive.NewObjectID().Hex()},
+	}
+	for _, body := range forbidden {
+		svc, store, id := newSvc()
+		assertStatus(t, svc.Update(context.Background(), tenant, id, body, nil), http.StatusUnprocessableEntity)
+		if len(store.updates) != 0 {
+			t.Fatalf("%v: update reached the store", body)
+		}
+	}
+	// Unchanged values are no-ops; tour and partner are editable.
+	svc, store, id := newSvc()
+	body := bson.M{
+		"star": float64(4), "related_customer": "Ann", "related_tour": "Gobi", "related_partner": "P",
+		"review": map[string]interface{}{"en": "nice"},
+	}
+	if err := svc.Update(context.Background(), tenant, id, body, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.updates) != 1 {
+		t.Fatalf("updates = %d", len(store.updates))
+	}
+	got := store.updates[0]
+	if got["related_tour"] != "Gobi" || got["related_partner"] != "P" || len(got) != 2 {
+		t.Fatalf("update = %v, want only tour and partner", got)
 	}
 }

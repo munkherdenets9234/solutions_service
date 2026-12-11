@@ -5728,6 +5728,405 @@
           }
         }
       }
+    },
+    "/api/v1/admin/integrations/google": {
+      "get": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Google connection status",
+        "description": "Connection state: connected, location, last sync, last error. Never returns a token. Admin role, plus the subscription gate for mutations. 404 when Google reviews is not configured on this deployment.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Disconnect Google",
+        "description": "Deletes the connection. Imported reviews are kept. Admin role, plus the subscription gate for mutations. 404 when Google reviews is not configured on this deployment.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/google/auth-url": {
+      "get": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Google consent URL",
+        "description": "Returns `{url}`: the Google consent URL with a signed state bound to this tenant and user, valid ten minutes. The admin app receives Google's redirect (its address is GOOGLE_OAUTH_REDIRECT_URL) and then POSTs code and state to /callback. Admin role, plus the subscription gate for mutations. 404 when Google reviews is not configured on this deployment.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/google/callback": {
+      "post": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Finish Google connect",
+        "description": "Verifies the state, exchanges the code and stores the connection. Returns `{locations: [{account_id, location_id, title, place_id}]}` to choose from. A bad, expired or foreign state is a generic 400. Admin role, plus the subscription gate for mutations. 404 when Google reviews is not configured on this deployment.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "state"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "description": "Google could not be reached or rejected the request (generic message)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/google/location": {
+      "put": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Choose the Google location",
+        "description": "Selects the account and location whose reviews are synced. Admin role, plus the subscription gate for mutations. 404 when Google reviews is not configured on this deployment.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "account_id": {
+                    "type": "string"
+                  },
+                  "location_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "account_id",
+                  "location_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "description": "Validation failed."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/google/sync": {
+      "post": {
+        "tags": [
+          "Google reviews"
+        ],
+        "summary": "Sync Google reviews now",
+        "description": "Runs a sync for this tenant. Returns `{imported, updated, linked, removed}`. Rate limited (429). 409 when not connected, a reconnect is needed, or a sync is already running. Admin role, plus the subscription gate for mutations. 404 when Google reviews is not configured on this deployment.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "description": "Too many requests."
+          },
+          "502": {
+            "description": "Sync failed upstream (generic message)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reviews/{id}/hidden": {
+      "patch": {
+        "tags": [
+          "Reviews"
+        ],
+        "summary": "Hide or show a review",
+        "description": "Sets `hidden` on one review of this tenant. This is the only route that can change `hidden`; admin create and update ignore `hidden` and every Google-managed field (`google_review_id`, `google_removed`, `also_on_google`, `linked_google_review_id`, `google_update_time`, `google_reviewer_photo_url`). Hidden reviews are left out of the public list.",
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "hidden"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/reviews/google-link": {
+      "get": {
+        "tags": [
+          "Reviews"
+        ],
+        "summary": "Google write-a-review link",
+        "description": "Public read, X-API-Key only. Returns `{write_review_url}` (https://search.google.com/local/writereview?placeid=...) for the tenant's connected Google location. 404 when Google reviews is off or the tenant is not connected.",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   }
 }

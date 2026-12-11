@@ -3,6 +3,8 @@ package bootstrap
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"github.com/eandstravel/digitalservice/internal/service"
 	"strings"
 	"testing"
 	"time"
@@ -173,4 +175,66 @@ func TestCloseGivesUpOnAStuckWorker(t *testing.T) {
 
 func TestCloseWithoutWorkerIsFine(t *testing.T) {
 	(&App{Log: zap.NewNop()}).Close(context.Background())
+}
+
+func googleCfg(key string) *config.Config {
+	return &config.Config{
+		GoogleOAuthClientID: "id-test", GoogleOAuthClientSecret: "s-test",
+		GoogleOAuthRedirectURL: "https://api.example.com/cb",
+		GoogleTokenEncKey:      key, GoogleSyncInterval: time.Hour,
+	}
+}
+
+func TestBuildGoogleReviews_OffBuildsNothing(t *testing.T) {
+	svc, w := buildGoogleReviews(&config.Config{}, repos{}, zap.NewNop())
+	if svc != nil || w != nil {
+		t.Fatalf("feature off: svc=%v worker=%v, want both nil", svc, w)
+	}
+}
+
+func TestBuildGoogleReviews_OnBuildsBoth(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	svc, w := buildGoogleReviews(googleCfg(key), repos{}, zap.NewNop())
+	if svc == nil || w == nil {
+		t.Fatalf("feature on: svc=%v worker=%v, want both built", svc, w)
+	}
+}
+
+func TestBuildGoogleReviews_BadKeyDegradesToOff(t *testing.T) {
+	svc, w := buildGoogleReviews(googleCfg("not-a-valid-key"), repos{}, zap.NewNop())
+	if svc != nil || w != nil {
+		t.Fatalf("bad key: svc=%v worker=%v, want both nil", svc, w)
+	}
+}
+
+func TestGoogleWorkerStartedAndStoppedWithApp(t *testing.T) {
+	r := &fakeRunner{started: make(chan struct{}), stopped: make(chan struct{})}
+	app := &App{Log: zap.NewNop()}
+	app.startGoogleWorker(r)
+	select {
+	case <-r.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("google worker was not started")
+	}
+	done := make(chan struct{})
+	go func() { app.Close(context.Background()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not return")
+	}
+	select {
+	case <-r.stopped:
+	default:
+		t.Fatal("Close returned before the google worker's Run returned")
+	}
+}
+
+func TestStartGoogleWorkerIfEnabled_NilPointerNotStarted(t *testing.T) {
+	app := &App{Log: zap.NewNop()}
+	var w *service.GoogleSyncWorker
+	app.startGoogleWorkerIfSet(w)
+	if app.googleCancel != nil {
+		t.Fatal("a nil worker must not be started")
+	}
 }

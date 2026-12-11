@@ -39,6 +39,9 @@ type Deps struct {
 	PasswordReset   *service.TenantPasswordResetService
 	SitePage        *service.SitePageService
 
+	// GoogleReview is nil when Google reviews is off; the write-review link then answers 404.
+	GoogleReview *service.GoogleReviewService
+
 	// SubscriptionStatus backs GET /subscription-status. Nil is allowed and
 	// answers active.
 	SubscriptionStatus *service.SubscriptionStatusService
@@ -86,6 +89,9 @@ func Register(base *gin.RouterGroup, d Deps) {
 		review:      d.Review,
 		partner:     d.Partner,
 		pkg:         d.Package,
+	}
+	if d.GoogleReview != nil { // keep the interface truly nil otherwise
+		store.google = d.GoogleReview
 	}
 
 	// ── Outside the subscription gate ────────────────────────────────────
@@ -152,6 +158,7 @@ func Register(base *gin.RouterGroup, d Deps) {
 
 	reviews := scoped.Group("/reviews")
 	reviews.GET("", store.ListReviews)
+	reviews.GET("/google-link", store.GoogleReviewLink)
 	// A site visitor submitting a review is a lead form by another name.
 	reviews.Group("", d.LeadRateLimit).POST("", store.CreateReview)
 

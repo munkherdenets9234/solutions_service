@@ -50,6 +50,14 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		{"quotes", mongo.IndexModel{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}}},
 		{"newsletter_subscribers", mongo.IndexModel{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "email", Value: 1}}, Options: options.Index().SetUnique(true)}},
 		{"reviews", mongo.IndexModel{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}}},
+		// One synced Google review per tenant; reviews without a Google id are
+		// not indexed (partial filter on a non-empty string).
+		{"reviews", mongo.IndexModel{
+			Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "google_review_id", Value: 1}},
+			Options: options.Index().SetUnique(true).SetPartialFilterExpression(
+				bson.M{"google_review_id": bson.M{"$type": "string", "$gt": ""}}),
+		}},
+		{"google_connections", mongo.IndexModel{Keys: bson.D{{Key: "tenant_id", Value: 1}}, Options: options.Index().SetUnique(true)}},
 		{"packages", mongo.IndexModel{Keys: bson.D{{Key: "slug", Value: 1}}, Options: options.Index().SetUnique(true)}},
 		{"tenant_reviews", mongo.IndexModel{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}}},
 		{"tenant_packages", mongo.IndexModel{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "package_id", Value: 1}}, Options: options.Index().SetUnique(true)}},
