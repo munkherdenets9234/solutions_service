@@ -165,7 +165,6 @@ func Register(base *gin.RouterGroup, d Deps) {
 		GuideApplication: d.GuideApplication,
 
 		GoogleReview:        d.GoogleReview,
-		GooglePlaces:        d.GooglePlaces,
 		GoogleSyncRateLimit: d.GoogleSyncRateLimit,
 	})
 }

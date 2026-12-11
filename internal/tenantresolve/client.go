@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,12 +70,14 @@ var (
 // Identity is who a tenant key belongs to. A suspended tenant resolves and says
 // so; what suspension means is the caller's decision.
 type Identity struct {
-	TenantID  primitive.ObjectID
-	Slug      string
-	Name      string
-	Domain    string
-	Hosts     []string
-	Suspended bool
+	TenantID primitive.ObjectID
+	Slug     string
+	Name     string
+	Domain   string
+	Hosts    []string
+	// GooglePlaceID is the tenant's Google Maps place id, "" when unset.
+	GooglePlaceID string
+	Suspended     bool
 	// Stale is set when this answer came from cache past its TTL because
 	// tenantcore could not be reached.
 	Stale bool
@@ -422,6 +425,8 @@ func (c *Client) fetch(ctx context.Context, rawKey string) (Identity, error) {
 			Status   string             `json:"status"`
 			Domain   string             `json:"domain"`
 			Hosts    []string           `json:"hosts"`
+			// GooglePlaceID is absent from older tenantcore builds: empty.
+			GooglePlaceID string `json:"google_place_id"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&body); err != nil {
@@ -435,11 +440,12 @@ func (c *Client) fetch(ctx context.Context, rawKey string) (Identity, error) {
 		return Identity{}, errors.New("tenantresolve: decode: response has no tenant_id")
 	}
 	return Identity{
-		TenantID: body.Data.TenantID,
-		Slug:     body.Data.Slug,
-		Name:     body.Data.Name,
-		Domain:   body.Data.Domain,
-		Hosts:    body.Data.Hosts,
+		TenantID:      body.Data.TenantID,
+		Slug:          body.Data.Slug,
+		Name:          body.Data.Name,
+		Domain:        body.Data.Domain,
+		Hosts:         body.Data.Hosts,
+		GooglePlaceID: strings.TrimSpace(body.Data.GooglePlaceID),
 		// Fail closed: only an explicit "active" is usable.
 		Suspended: body.Data.Status != "active",
 	}, nil

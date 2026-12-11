@@ -93,8 +93,8 @@ type Deps struct {
 
 	// GoogleReview is nil when Google reviews is off (routes land in a later task).
 	GoogleReview *service.GoogleReviewService
-	// GooglePlaces is always built: it stores the tenant's Google place id and,
-	// when GOOGLE_PLACES_API_KEY is set, serves the rating and reviews.
+	// GooglePlaces is always built: it serves the rating and reviews when
+	// GOOGLE_PLACES_API_KEY is set, and the write-review link regardless.
 	GooglePlaces *service.GooglePlacesService
 }
 

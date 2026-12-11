@@ -248,74 +248,23 @@ func TestGoogleReviewStatesCoverGoogleAndLinkedRows(t *testing.T) {
 	}
 }
 
-func TestGoogleConnectionSetPlaceID(t *testing.T) {
+func TestGoogleConnectionUpsertEmptyPlaceIDKeepsStored(t *testing.T) {
 	db := testutil.StartMongo(t)
 	ctx := context.Background()
 	if err := repository.EnsureIndexes(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	repo := repository.NewGoogleConnectionRepo(db)
-	a, b := primitive.NewObjectID(), primitive.NewObjectID()
-
-	// No document yet: creates a token-less one.
-	if err := repo.SetPlaceID(ctx, a, "ChIJplace0001"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := repo.Get(ctx, a)
-	if err != nil || got.PlaceID != "ChIJplace0001" || got.RefreshTokenEnc != "" || got.NeedsReconnect || got.LastSyncAt != nil || got.TenantID != a || got.ID.IsZero() {
-		t.Fatalf("got %+v err=%v", got, err)
-	}
-	// A token-less document is not a sync candidate.
-	list, err := repo.ListConnected(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range list {
-		if c.TenantID == a {
-			t.Fatal("token-less document listed as connected")
-		}
-	}
-	// Update and clear keep one row.
-	if err := repo.SetPlaceID(ctx, a, "ChIJplace0002"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ = repo.Get(ctx, a); got.PlaceID != "ChIJplace0002" {
-		t.Fatalf("update: %+v", got)
-	}
-	if err := repo.SetPlaceID(ctx, a, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ = repo.Get(ctx, a); got.PlaceID != "" {
-		t.Fatalf("clear: %+v", got)
-	}
-	if n, _ := db.Collection("google_connections").CountDocuments(ctx, bson.M{"tenant_id": a}); n != 1 {
-		t.Fatalf("rows = %d", n)
-	}
-
-	// On a connected document only place_id changes.
+	b := primitive.NewObjectID()
 	enc := "enc-" + b.Hex()
 	if err := repo.Upsert(ctx, &models.GoogleConnection{TenantID: b, AccountID: "acc", LocationID: "loc", PlaceID: "ChIJold00001", RefreshTokenEnc: enc}); err != nil {
 		t.Fatal(err)
-	}
-	if err := repo.SetStatus(ctx, b, true, "", 3, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.SetPlaceID(ctx, b, "ChIJnew00001"); err != nil {
-		t.Fatal(err)
-	}
-	gb, _ := repo.Get(ctx, b)
-	if gb.PlaceID != "ChIJnew00001" || gb.RefreshTokenEnc != enc || gb.AccountID != "acc" || gb.LocationID != "loc" || !gb.LastSyncOK || gb.LastSyncedCount != 3 {
-		t.Fatalf("connected doc changed: %+v", gb)
 	}
 	// Reconnecting with an empty place id keeps the stored one.
 	if err := repo.Upsert(ctx, &models.GoogleConnection{TenantID: b, RefreshTokenEnc: enc}); err != nil {
 		t.Fatal(err)
 	}
-	if gb, _ = repo.Get(ctx, b); gb.PlaceID != "ChIJnew00001" {
+	if gb, _ := repo.Get(ctx, b); gb.PlaceID != "ChIJold00001" {
 		t.Fatalf("empty upsert wiped place id: %+v", gb)
-	}
-	// Other tenants are untouched.
-	if ga, _ := repo.Get(ctx, a); ga.PlaceID != "" {
-		t.Fatal("leak")
 	}
 }

@@ -18,6 +18,9 @@ import (
 type TenantRef struct {
 	ID     primitive.ObjectID
 	Domain string
+	// GooglePlaceID is the tenant's Google place id from tenantcore, "" when
+	// unset or when the resolver has no such data.
+	GooglePlaceID string
 }
 
 // TenantResolver turns a raw X-API-Key into a tenant. Its errors are already
@@ -55,7 +58,7 @@ func (r tenantcoreResolver) Resolve(ctx context.Context, rawKey string) (TenantR
 	}
 	// tenantcore only lowercases and trims; this service's own stored domains
 	// are bare hosts, and the origin check compares bare hosts.
-	return TenantRef{ID: id.TenantID, Domain: domainnorm.Normalize(id.Domain)}, nil
+	return TenantRef{ID: id.TenantID, Domain: domainnorm.Normalize(id.Domain), GooglePlaceID: id.GooglePlaceID}, nil
 }
 
 type TenantMiddleware struct {
@@ -92,6 +95,7 @@ func (t *TenantMiddleware) Require() gin.HandlerFunc {
 		}
 
 		c.Set(CtxTenantID, tenant.ID)
+		c.Set(CtxGooglePlaceID, tenant.GooglePlaceID)
 		c.Next()
 	}
 }

@@ -69,7 +69,6 @@ type GoogleStatus struct {
 	LocationSelected bool       `json:"location_selected"`
 	AccountID        string     `json:"account_id,omitempty"`
 	LocationID       string     `json:"location_id,omitempty"`
-	PlaceID          string     `json:"place_id"`
 	LastSyncAt       *time.Time `json:"last_sync_at,omitempty"`
 	LastSyncOK       bool       `json:"last_sync_ok"`
 	LastError        string     `json:"last_error,omitempty"`
@@ -229,7 +228,7 @@ func (s *GoogleReviewService) SelectLocation(ctx context.Context, tenantID primi
 	for _, l := range locs {
 		if l.AccountID == accountID && l.LocationID == locationID {
 			c.AccountID, c.LocationID = l.AccountID, l.LocationID
-			// A location without a place id must not wipe one entered by hand.
+			// A location without a place id must not wipe one already stored.
 			if l.PlaceID != "" {
 				c.PlaceID = l.PlaceID
 			}
@@ -253,7 +252,7 @@ func (s *GoogleReviewService) Status(ctx context.Context, tenantID primitive.Obj
 	}
 	return &GoogleStatus{
 		Connected: c.RefreshTokenEnc != "", LocationSelected: c.LocationID != "",
-		AccountID: c.AccountID, LocationID: c.LocationID, PlaceID: c.PlaceID,
+		AccountID: c.AccountID, LocationID: c.LocationID,
 		LastSyncAt: c.LastSyncAt, LastSyncOK: c.LastSyncOK, LastError: c.LastError,
 		LastSyncedCount: c.LastSyncedCount, NeedsReconnect: c.NeedsReconnect,
 	}, nil
@@ -269,18 +268,24 @@ func (s *GoogleReviewService) Disconnect(ctx context.Context, tenantID primitive
 }
 
 // WriteReviewURL is the public link customers use to review the business.
-func (s *GoogleReviewService) WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID) (string, error) {
-	c, err := s.conns.Get(ctx, tenantID)
-	if errors.Is(err, mongo.ErrNoDocuments) {
+// placeID is the tenant's id from tenantcore; when empty, the place id found
+// through the selected Business Profile location is the fallback.
+func (s *GoogleReviewService) WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID, placeID string) (string, error) {
+	id := strings.TrimSpace(placeID)
+	if id == "" {
+		c, err := s.conns.Get(ctx, tenantID)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return "", ErrNotConnected
+		}
+		if err != nil {
+			return "", errors.New("google reviews: load connection failed")
+		}
+		id = c.PlaceID
+	}
+	if id == "" {
 		return "", ErrNotConnected
 	}
-	if err != nil {
-		return "", errors.New("google reviews: load connection failed")
-	}
-	if c.PlaceID == "" {
-		return "", ErrNotConnected
-	}
-	return "https://search.google.com/local/writereview?placeid=" + url.QueryEscape(c.PlaceID), nil
+	return "https://search.google.com/local/writereview?placeid=" + url.QueryEscape(id), nil
 }
 
 // ---- sync ----

@@ -64,7 +64,7 @@ func newFake(t *testing.T) *fakeTenantcore {
 				status = "suspended"
 			}
 			_, _ = w.Write([]byte(`{"success":true,"data":{"tenant_id":"` + testTenantID.Hex() +
-				`","slug":"acme","name":"Acme","status":"` + status + `","domain":"acme.example","hosts":["a.example","b.example"]}}`))
+				`","slug":"acme","name":"Acme","status":"` + status + `","domain":"acme.example","hosts":["a.example","b.example"],"google_place_id":"ChIJtestPlaceId1234567"}}`))
 		case "unknown":
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"success":false,"error":{"code":"UNAUTHORIZED","message":"unauthorized","domain":"TENANT"}}`))
@@ -141,7 +141,7 @@ func TestResolve_FreshHitMakesOneCall(t *testing.T) {
 			t.Fatalf("resolve: %v", err)
 		}
 		if id.TenantID != testTenantID || id.Slug != "acme" || id.Name != "Acme" || id.Domain != "acme.example" ||
-			len(id.Hosts) != 2 || id.Suspended || id.Stale {
+			len(id.Hosts) != 2 || id.GooglePlaceID != "ChIJtestPlaceId1234567" || id.Suspended || id.Stale {
 			t.Fatalf("unexpected identity: %+v", id)
 		}
 	}

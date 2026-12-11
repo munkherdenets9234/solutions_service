@@ -40,8 +40,6 @@ var googleAdminRoutes = []routeCase{
 	{http.MethodPost, "/api/v1/admin/integrations/google/sync", nil},
 	{http.MethodDelete, "/api/v1/admin/integrations/google", nil},
 	{http.MethodPatch, "/api/v1/admin/reviews/" + dummyID + "/hidden", map[string]bool{"hidden": true}},
-	{http.MethodGet, "/api/v1/admin/integrations/google/place", nil},
-	{http.MethodPut, "/api/v1/admin/integrations/google/place", map[string]string{"place_id": "ChIJauthmatrix1"}},
 }
 
 func TestGoogleAdminRoutes_AuthMatrixAndFeatureOff(t *testing.T) {

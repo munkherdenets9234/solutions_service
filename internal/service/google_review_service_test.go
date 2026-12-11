@@ -520,7 +520,7 @@ func TestGoogleReviewServiceRefreshTokenStoredEncryptedOnly(t *testing.T) {
 }
 
 func toJSONish(st *GoogleStatus) string {
-	return st.AccountID + st.LocationID + st.PlaceID + st.LastError
+	return st.AccountID + st.LocationID + st.LastError
 }
 
 // ---- connect / select / status / disconnect / url ----
@@ -545,7 +545,7 @@ func TestGoogleReviewServiceCallbackReturnsLocationsAndSelectValidates(t *testin
 		t.Fatal(err)
 	}
 	st, err := e.svc.Status(ctx, e.tenant)
-	if err != nil || !st.Connected || !st.LocationSelected || st.PlaceID != "PLACE1" {
+	if err != nil || !st.Connected || !st.LocationSelected || e.conns.conn.PlaceID != "PLACE1" {
 		t.Fatalf("status %+v err=%v", st, err)
 	}
 }
@@ -553,13 +553,21 @@ func TestGoogleReviewServiceCallbackReturnsLocationsAndSelectValidates(t *testin
 func TestGoogleReviewServiceWriteReviewURLAndDisconnect(t *testing.T) {
 	e := newGSEnv(t)
 	ctx := context.Background()
-	if _, err := e.svc.WriteReviewURL(ctx, e.tenant); !errors.Is(err, ErrNotConnected) {
+	if _, err := e.svc.WriteReviewURL(ctx, e.tenant, ""); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("unconnected: %v", err)
 	}
+	// The tenantcore place id works with no connection at all.
+	if u, err := e.svc.WriteReviewURL(ctx, e.tenant, " ChIJcore00001 "); err != nil || u != "https://search.google.com/local/writereview?placeid=ChIJcore00001" {
+		t.Fatalf("identity url=%q err=%v", u, err)
+	}
 	e.connect(t)
-	u, err := e.svc.WriteReviewURL(ctx, e.tenant)
+	// Business Profile place id is only the fallback.
+	u, err := e.svc.WriteReviewURL(ctx, e.tenant, "")
 	if err != nil || u != "https://search.google.com/local/writereview?placeid=PLACE1" {
 		t.Fatalf("url=%q err=%v", u, err)
+	}
+	if u, err := e.svc.WriteReviewURL(ctx, e.tenant, "ChIJcore00001"); err != nil || !strings.HasSuffix(u, "placeid=ChIJcore00001") {
+		t.Fatalf("identity must win: url=%q err=%v", u, err)
 	}
 	e.reviews.google["g"] = &models.Review{GoogleReviewID: "g"}
 	if err := e.svc.Disconnect(ctx, e.tenant); err != nil {
@@ -572,7 +580,7 @@ func TestGoogleReviewServiceWriteReviewURLAndDisconnect(t *testing.T) {
 	if err != nil || st.Connected {
 		t.Fatalf("status after disconnect %+v err=%v", st, err)
 	}
-	if _, err := e.svc.WriteReviewURL(ctx, e.tenant); !errors.Is(err, ErrNotConnected) {
+	if _, err := e.svc.WriteReviewURL(ctx, e.tenant, ""); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("after disconnect: %v", err)
 	}
 	if err := e.svc.Disconnect(ctx, e.tenant); err != nil {
@@ -662,10 +670,10 @@ func TestGoogleReviewServicePlaceIDOnlyDocument(t *testing.T) {
 	ctx := context.Background()
 	e.conns.conn = &models.GoogleConnection{TenantID: e.tenant, PlaceID: "ChIJmanual0001"}
 	st, err := e.svc.Status(ctx, e.tenant)
-	if err != nil || st.Connected || st.PlaceID != "ChIJmanual0001" {
+	if err != nil || st.Connected {
 		t.Fatalf("status %+v err=%v", st, err)
 	}
-	if u, err := e.svc.WriteReviewURL(ctx, e.tenant); err != nil || !strings.HasSuffix(u, "placeid=ChIJmanual0001") {
+	if u, err := e.svc.WriteReviewURL(ctx, e.tenant, ""); err != nil || !strings.HasSuffix(u, "placeid=ChIJmanual0001") {
 		t.Fatalf("url=%q err=%v", u, err)
 	}
 	if _, err := e.svc.SyncTenant(ctx, e.tenant); !errors.Is(err, ErrNotConnected) {
@@ -673,7 +681,7 @@ func TestGoogleReviewServicePlaceIDOnlyDocument(t *testing.T) {
 	}
 }
 
-func TestGoogleReviewServiceSelectLocationKeepsManualPlaceID(t *testing.T) {
+func TestGoogleReviewServiceSelectLocationKeepsStoredPlaceID(t *testing.T) {
 	e := newGSEnv(t)
 	ctx := context.Background()
 	e.client.locations[0].PlaceID = ""

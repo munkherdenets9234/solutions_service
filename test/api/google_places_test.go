@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eandstravel/digitalservice/internal/models"
 	"github.com/eandstravel/digitalservice/internal/testutil"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -44,67 +43,50 @@ func TestGooglePlaces_OffAndUnset(t *testing.T) {
 	app := testutil.NewApp(t, db) // no API key, no OAuth
 	superadmin := testutil.SuperadminToken(t, app)
 	tn := testutil.NewTenant(t, app, superadmin, "gpoff")
-	admin := func(body interface{}) testutil.ReqOpts {
-		return testutil.ReqOpts{Token: tn.AdminToken, APIKey: tn.APIKey, Body: body}
-	}
-	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places", testutil.ReqOpts{APIKey: tn.APIKey}); r.Status != http.StatusNotFound {
+	pub := testutil.ReqOpts{APIKey: tn.APIKey}
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places", pub); r.Status != http.StatusNotFound {
 		t.Fatalf("feature off: want 404, got %d", r.Status)
 	}
-	// Place id storage and the link work with both features off.
-	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/admin/integrations/google/place", admin(nil)); r.Status != http.StatusOK || r.Data()["place_id"] != "" {
-		t.Fatalf("get: %d %s", r.Status, r.Raw)
+	// No place id on the tenantcore record: no link either.
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-link", pub); r.Status != http.StatusNotFound {
+		t.Fatalf("link without place id: want 404, got %d", r.Status)
 	}
-	if r := testutil.Do(t, app, http.MethodPut, "/api/v1/admin/integrations/google/place", admin(map[string]string{"place_id": "ChIJoffonly0001"})); r.Status != http.StatusOK || r.Data()["place_id"] != "ChIJoffonly0001" {
-		t.Fatalf("put: %d %s", r.Status, r.Raw)
-	}
-	r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-link", testutil.ReqOpts{APIKey: tn.APIKey})
+	// The link works from the tenantcore place id alone, with both features off.
+	testutil.SetTenantPlaceID(t, db, tn.ID, "ChIJoffonly0001")
+	r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-link", pub)
 	if r.Status != http.StatusOK || r.Data()["write_review_url"] != "https://search.google.com/local/writereview?placeid=ChIJoffonly0001" {
 		t.Fatalf("link from place id alone: %d %s", r.Status, r.Raw)
 	}
-	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places", testutil.ReqOpts{APIKey: tn.APIKey}); r.Status != http.StatusNotFound {
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places", pub); r.Status != http.StatusNotFound {
 		t.Fatalf("no key but place id: want 404, got %d", r.Status)
 	}
-	// The OAuth status still reports not connected (feature off).
-	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/admin/integrations/google", admin(nil)); r.Status != http.StatusNotFound {
+	// The removed manual place routes are gone.
+	admin := testutil.ReqOpts{Token: tn.AdminToken, APIKey: tn.APIKey}
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/admin/integrations/google/place", admin); r.Status != http.StatusNotFound {
+		t.Fatalf("removed route: want 404, got %d", r.Status)
+	}
+	// The OAuth status still reports feature off.
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/admin/integrations/google", admin); r.Status != http.StatusNotFound {
 		t.Fatalf("oauth status off: %d", r.Status)
 	}
 }
 
-func TestGooglePlaces_AdminPlaceValidationAndTenantScope(t *testing.T) {
+func TestGooglePlaces_PlaceIDIsPerTenant(t *testing.T) {
 	db := testutil.StartMongo(t)
 	var hits int32
 	app := placesApp(t, db, &hits)
 	superadmin := testutil.SuperadminToken(t, app)
 	tn := testutil.NewTenant(t, app, superadmin, "gpadm")
 	tn2 := testutil.NewTenant(t, app, superadmin, "gpadm2")
-	put := func(tt testutil.Tenant, id interface{}) testutil.Resp {
-		return testutil.Do(t, app, http.MethodPut, "/api/v1/admin/integrations/google/place",
-			testutil.ReqOpts{Token: tt.AdminToken, APIKey: tt.APIKey, Body: map[string]interface{}{"place_id": id}})
+	testutil.SetTenantPlaceID(t, db, tn.ID, "ChIJscoped00001")
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-link", testutil.ReqOpts{APIKey: tn.APIKey}); r.Status != http.StatusOK ||
+		!strings.HasSuffix(r.Data()["write_review_url"].(string), "placeid=ChIJscoped00001") {
+		t.Fatalf("tenant 1 link: %d %s", r.Status, r.Raw)
 	}
-	for _, bad := range []string{"short", "ChIJ bad id here", "ChIJ/../../x0123", strings.Repeat("a", 201), "ChIJ<script>0001"} {
-		if r := put(tn, bad); r.Status != http.StatusUnprocessableEntity {
-			t.Errorf("place_id %q: want 422, got %d %s", bad, r.Status, r.Raw)
-		}
+	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-link", testutil.ReqOpts{APIKey: tn2.APIKey}); r.Status != http.StatusNotFound {
+		t.Fatalf("leaked to other tenant: %d %s", r.Status, r.Raw)
 	}
-	if r := testutil.Do(t, app, http.MethodPut, "/api/v1/admin/integrations/google/place", testutil.ReqOpts{Token: tn.AdminToken, APIKey: tn.APIKey, Body: map[string]string{}}); r.Status != http.StatusBadRequest {
-		t.Errorf("missing place_id: want 400, got %d", r.Status)
-	}
-	if r := put(tn, "ChIJscoped00001"); r.Status != http.StatusOK {
-		t.Fatalf("put: %d %s", r.Status, r.Raw)
-	}
-	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/admin/integrations/google/place", testutil.ReqOpts{Token: tn2.AdminToken, APIKey: tn2.APIKey}); r.Data()["place_id"] != "" {
-		t.Fatalf("leaked to other tenant: %s", r.Raw)
-	}
-	// The stored document is token-less: never looks connected.
-	tid, _ := primitive.ObjectIDFromHex(tn.ID)
-	var doc models.GoogleConnection
-	if err := db.Collection("google_connections").FindOne(context.Background(), map[string]interface{}{"tenant_id": tid}).Decode(&doc); err != nil || doc.RefreshTokenEnc != "" || doc.PlaceID != "ChIJscoped00001" {
-		t.Fatalf("doc %+v err=%v", doc, err)
-	}
-	// Clear.
-	if r := put(tn, ""); r.Status != http.StatusOK || r.Data()["place_id"] != "" {
-		t.Fatalf("clear: %d %s", r.Status, r.Raw)
-	}
+	testutil.SetTenantPlaceID(t, db, tn.ID, "")
 	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-link", testutil.ReqOpts{APIKey: tn.APIKey}); r.Status != http.StatusNotFound {
 		t.Fatalf("link after clear: %d", r.Status)
 	}
@@ -121,9 +103,7 @@ func TestGooglePlaces_PublicShapeAndCache(t *testing.T) {
 	if r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places", pub); r.Status != http.StatusNotFound {
 		t.Fatalf("no place id: want 404, got %d", r.Status)
 	}
-	if r := testutil.Do(t, app, http.MethodPut, "/api/v1/admin/integrations/google/place", testutil.ReqOpts{Token: tn.AdminToken, APIKey: tn.APIKey, Body: map[string]string{"place_id": "ChIJapitest0001"}}); r.Status != http.StatusOK {
-		t.Fatalf("put: %d %s", r.Status, r.Raw)
-	}
+	testutil.SetTenantPlaceID(t, db, tn.ID, "ChIJapitest0001")
 	r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places?lang=ko", pub)
 	if r.Status != http.StatusOK {
 		t.Fatalf("got %d %s", r.Status, r.Raw)
@@ -176,7 +156,7 @@ func TestGooglePlaces_UpstreamErrorIsGeneric(t *testing.T) {
 	app := testutil.NewAppWithConfig(t, db, cfg)
 	superadmin := testutil.SuperadminToken(t, app)
 	tn := testutil.NewTenant(t, app, superadmin, "gperr")
-	testutil.Do(t, app, http.MethodPut, "/api/v1/admin/integrations/google/place", testutil.ReqOpts{Token: tn.AdminToken, APIKey: tn.APIKey, Body: map[string]string{"place_id": "ChIJapitest0001"}})
+	testutil.SetTenantPlaceID(t, db, tn.ID, "ChIJapitest0001")
 	r := testutil.Do(t, app, http.MethodGet, "/api/v1/reviews/google-places", testutil.ReqOpts{APIKey: tn.APIKey})
 	if r.Status != http.StatusBadGateway || strings.Contains(string(r.Raw), "UPSTREAM-SECRET-TEXT") || strings.Contains(string(r.Raw), cfg.GooglePlacesAPIKey) {
 		t.Fatalf("got %d %s", r.Status, r.Raw)

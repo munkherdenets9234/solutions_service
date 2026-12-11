@@ -23,18 +23,15 @@ const (
 )
 
 var (
-	// ErrPlacesNotConfigured means the API key or the tenant's place id is missing.
+	// ErrPlacesNotConfigured means the API key or the tenant has no valid place id.
 	ErrPlacesNotConfigured = errors.New("google places: not configured")
 	// ErrPlacesUnavailable is the generic outcome of an upstream failure.
 	ErrPlacesUnavailable = errors.New("google places: unavailable")
-	// ErrInvalidPlaceID means a place id failed format validation.
-	ErrInvalidPlaceID = errors.New("google places: invalid place id")
 )
 
 // placesConnStore is the slice of GoogleConnectionRepo this service uses.
 type placesConnStore interface {
 	Get(ctx context.Context, tenantID primitive.ObjectID) (*models.GoogleConnection, error)
-	SetPlaceID(ctx context.Context, tenantID primitive.ObjectID, placeID string) error
 }
 
 // PlaceReview is one review as shown on the storefront.
@@ -66,7 +63,7 @@ type placesCacheEntry struct {
 }
 
 // GooglePlacesService serves a tenant's Google rating and reviews from the
-// Places API and stores the tenant's place id. The cache is in memory only;
+// Places API, using the place id tenantcore holds for the tenant. The cache is in memory only;
 // nothing from Google is persisted.
 type GooglePlacesService struct {
 	client PlacesClient // nil: no API key, the rating feature is off
@@ -81,7 +78,7 @@ type GooglePlacesService struct {
 }
 
 // NewGooglePlacesService builds the service. client may be nil (no API key):
-// place ids can still be stored and the write-review link still works.
+// the write-review link still works.
 func NewGooglePlacesService(client PlacesClient, conns placesConnStore, log *zap.Logger) *GooglePlacesService {
 	if log == nil {
 		log = zap.NewNop()
@@ -93,36 +90,21 @@ func NewGooglePlacesService(client PlacesClient, conns placesConnStore, log *zap
 // Enabled reports whether the Places API is configured.
 func (s *GooglePlacesService) Enabled() bool { return s.client != nil }
 
-// PlaceID returns the tenant's stored place id ("" when none).
-func (s *GooglePlacesService) PlaceID(ctx context.Context, tenantID primitive.ObjectID) (string, error) {
-	c, err := s.conns.Get(ctx, tenantID)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return "", nil
-	}
-	if err != nil {
-		return "", errors.New("google places: load failed")
-	}
-	return c.PlaceID, nil
-}
-
-// SetPlaceID validates and stores the tenant's place id; "" clears it.
-func (s *GooglePlacesService) SetPlaceID(ctx context.Context, tenantID primitive.ObjectID, placeID string) error {
-	placeID = strings.TrimSpace(placeID)
-	if placeID != "" && !ValidPlaceID(placeID) {
-		return ErrInvalidPlaceID
-	}
-	if err := s.conns.SetPlaceID(ctx, tenantID, placeID); err != nil {
-		return errors.New("google places: save failed")
-	}
-	return nil
-}
-
 // WriteReviewURL is the public link customers use to review the business. It
-// needs only a place id, not an OAuth connection.
-func (s *GooglePlacesService) WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID) (string, error) {
-	id, err := s.PlaceID(ctx, tenantID)
-	if err != nil {
-		return "", err
+// needs only a place id, not an OAuth connection. placeID is the tenant's id
+// from tenantcore; when empty, a place id discovered through the Business
+// Profile location is used instead.
+func (s *GooglePlacesService) WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID, placeID string) (string, error) {
+	id := strings.TrimSpace(placeID)
+	if id == "" {
+		c, err := s.conns.Get(ctx, tenantID)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return "", ErrNotConnected
+		}
+		if err != nil {
+			return "", errors.New("google places: load failed")
+		}
+		id = c.PlaceID
 	}
 	if id == "" {
 		return "", ErrNotConnected
@@ -138,35 +120,37 @@ func truncRunes(s string, n int) string {
 }
 
 // Get returns the tenant's rating and reviews for lang (en|mn|ko, else en).
-func (s *GooglePlacesService) Get(ctx context.Context, tenantID primitive.ObjectID, lang string) (*PlacesResult, error) {
+// placeID is the tenant's id from tenantcore; empty or malformed means the
+// feature is not configured for this tenant.
+func (s *GooglePlacesService) Get(ctx context.Context, tenantID primitive.ObjectID, placeID, lang string) (*PlacesResult, error) {
 	if s.client == nil {
 		return nil, ErrPlacesNotConfigured
 	}
+	placeID = strings.TrimSpace(placeID)
+	if placeID == "" || !ValidPlaceID(placeID) {
+		return nil, ErrPlacesNotConfigured
+	}
+	// The connection only says whether the tenant syncs its own reviews; no
+	// connection is the normal case, not an error.
 	conn, err := s.conns.Get(ctx, tenantID)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, ErrPlacesNotConfigured
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, ErrPlacesUnavailable
-	}
-	if conn.PlaceID == "" || !ValidPlaceID(conn.PlaceID) {
-		return nil, ErrPlacesNotConfigured
 	}
 	switch lang {
 	case "en", "mn", "ko":
 	default:
 		lang = "en"
 	}
-	p, err := s.fetch(ctx, conn.PlaceID, lang)
+	p, err := s.fetch(ctx, tenantID, placeID, lang)
 	if err != nil {
 		return nil, err
 	}
 	res := &PlacesResult{
-		PlaceID: conn.PlaceID, Name: p.Name, MapsURI: p.MapsURI,
+		PlaceID: placeID, Name: p.Name, MapsURI: p.MapsURI,
 		Rating: p.Rating, UserRatingCount: p.UserRatingCount, Reviews: []PlaceReview{},
 	}
 	// A token-connected, working Business Profile has its own synced reviews.
-	own := conn.RefreshTokenEnc != "" && !conn.NeedsReconnect
+	own := conn != nil && conn.RefreshTokenEnc != "" && !conn.NeedsReconnect
 	res.ShowReviews = !own
 	if res.ShowReviews {
 		for _, r := range p.Reviews {
@@ -182,8 +166,8 @@ func (s *GooglePlacesService) Get(ctx context.Context, tenantID primitive.Object
 
 // fetch returns the cached place or loads it. A stale entry (under 24 h) is
 // served when the upstream fails.
-func (s *GooglePlacesService) fetch(ctx context.Context, placeID, lang string) (*GooglePlace, error) {
-	key := placeID + "|" + lang
+func (s *GooglePlacesService) fetch(ctx context.Context, tenantID primitive.ObjectID, placeID, lang string) (*GooglePlace, error) {
+	key := tenantID.Hex() + "|" + placeID + "|" + lang
 	now := s.now()
 	s.mu.Lock()
 	e, ok := s.cache[key]

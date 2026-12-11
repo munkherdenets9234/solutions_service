@@ -138,8 +138,7 @@ type services struct {
 	// started by NewForDatabase and stopped by App.Close.
 	googleReview *service.GoogleReviewService
 	googleWorker *service.GoogleSyncWorker
-	// googlePlaces is always built: it stores place ids, and serves the rating
-	// only when GOOGLE_PLACES_API_KEY is set (see buildGooglePlaces).
+	// googlePlaces is always built: it serves the rating only when GOOGLE_PLACES_API_KEY is set (see buildGooglePlaces).
 	googlePlaces *service.GooglePlacesService
 
 	// unsubKey, unsubUsers and unsubOutbox back the public unsubscribe route.
@@ -313,7 +312,7 @@ func buildGooglePlaces(cfg *config.Config, r repos, log *zap.Logger) *service.Go
 	var client service.PlacesClient
 	if cfg.GooglePlacesEnabled() {
 		client = service.NewPlacesHTTPClient(strings.TrimSpace(cfg.GooglePlacesAPIKey), cfg.GooglePlacesBaseURL, nil)
-		log.Info("google places ready - tenants with a place id show their Google rating and reviews")
+		log.Info("google places ready - tenants whose tenantcore record has a place id show their Google rating and reviews")
 	}
 	return service.NewGooglePlacesService(client, r.googleConn, log)
 }

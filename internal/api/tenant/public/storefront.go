@@ -36,17 +36,17 @@ type storefrontController struct {
 
 // googlePlacesService is the slice of the Places service the public rating uses.
 type googlePlacesService interface {
-	Get(ctx context.Context, tenantID primitive.ObjectID, lang string) (*service.PlacesResult, error)
+	Get(ctx context.Context, tenantID primitive.ObjectID, placeID, lang string) (*service.PlacesResult, error)
 }
 
 // GooglePlaces returns the tenant's Google rating and up to five reviews. 404
-// when the feature is off or the tenant has no place id; upstream failures
+// when the feature is off or tenantcore has no place id for the tenant; upstream failures
 // are a generic 502.
 func (h *storefrontController) GooglePlaces(c *gin.Context) error {
 	if h.places == nil {
 		return apierr.NotFound("resource")
 	}
-	res, err := h.places.Get(c.Request.Context(), apictx.TenantID(c), c.Query("lang"))
+	res, err := h.places.Get(c.Request.Context(), apictx.TenantID(c), apictx.GooglePlaceID(c), c.Query("lang"))
 	if err != nil {
 		if errors.Is(err, service.ErrPlacesNotConfigured) {
 			return apierr.NotFound("resource")
@@ -59,7 +59,7 @@ func (h *storefrontController) GooglePlaces(c *gin.Context) error {
 
 // googleLinkService is the slice of the Google reviews service the public link uses.
 type googleLinkService interface {
-	WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID) (string, error)
+	WriteReviewURL(ctx context.Context, tenantID primitive.ObjectID, placeID string) (string, error)
 }
 
 // GoogleReviewLink returns the URL customers use to review the business on
@@ -68,7 +68,7 @@ func (h *storefrontController) GoogleReviewLink(c *gin.Context) error {
 	if h.google == nil {
 		return apierr.NotFound("resource")
 	}
-	u, err := h.google.WriteReviewURL(c.Request.Context(), apictx.TenantID(c))
+	u, err := h.google.WriteReviewURL(c.Request.Context(), apictx.TenantID(c), apictx.GooglePlaceID(c))
 	if err != nil {
 		if errors.Is(err, service.ErrNotConnected) {
 			return apierr.NotFound("resource")

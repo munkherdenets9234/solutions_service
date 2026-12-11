@@ -47,8 +47,6 @@ type Deps struct {
 
 	// GoogleReview is nil when Google reviews is off; its routes then answer 404.
 	GoogleReview *service.GoogleReviewService
-	// GooglePlaces stores the tenant's place id; always set in production.
-	GooglePlaces *service.GooglePlacesService
 	// GoogleSyncRateLimit limits POST /admin/integrations/google/sync. Nil means none.
 	GoogleSyncRateLimit gin.HandlerFunc
 }
@@ -167,11 +165,6 @@ func Register(base *gin.RouterGroup, d Deps) {
 		googleCtl.svc = d.GoogleReview
 	}
 	registerGoogleReviews(admin, googleCtl, d.GoogleSyncRateLimit)
-	placeCtl := &googlePlaceController{}
-	if d.GooglePlaces != nil { // keep the interface truly nil when not built
-		placeCtl.svc = d.GooglePlaces
-	}
-	registerGooglePlace(admin, placeCtl)
 
 	tr := admin.Group("/translations")
 	tr.GET("", translations.List)

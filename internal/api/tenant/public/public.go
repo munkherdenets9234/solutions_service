@@ -42,7 +42,7 @@ type Deps struct {
 	// GoogleReview is nil when Google reviews is off; the write-review link then answers 404.
 	GoogleReview *service.GoogleReviewService
 	// GooglePlaces serves the Places API rating and reviews and the
-	// write-review link from a place id alone. Nil answers 404.
+	// write-review link from the tenant's place id (tenantcore). Nil answers 404.
 	GooglePlaces *service.GooglePlacesService
 
 	// SubscriptionStatus backs GET /subscription-status. Nil is allowed and

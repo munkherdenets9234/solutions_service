@@ -197,3 +197,27 @@ func TestTenantMiddleware_TenantcoreResolver_OriginPassesForUntidyDomain(t *test
 		t.Fatalf("other origin: got %d reached=%v", w.Code, reached)
 	}
 }
+
+type placeResolver struct{ place string }
+
+func (r placeResolver) Resolve(context.Context, string) (TenantRef, error) {
+	return TenantRef{ID: tkTenantID, GooglePlaceID: r.place}, nil
+}
+
+func TestTenantMiddleware_PutsGooglePlaceIDOnContext(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, want := range []string{"ChIJtenantplace01", ""} {
+		e := gin.New()
+		got := "unset"
+		e.GET("/x", NewTenantMiddleware(placeResolver{place: want}).Require(), func(c *gin.Context) {
+			got = c.GetString(CtxGooglePlaceID)
+			c.Status(http.StatusNoContent)
+		})
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("X-API-Key", tkKey)
+		e.ServeHTTP(httptest.NewRecorder(), req)
+		if got != want {
+			t.Fatalf("place id on context = %q, want %q", got, want)
+		}
+	}
+}

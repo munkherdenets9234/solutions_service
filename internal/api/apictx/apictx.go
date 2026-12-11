@@ -24,6 +24,13 @@ func TenantID(c *gin.Context) primitive.ObjectID {
 	return c.MustGet(middleware.CtxTenantID).(primitive.ObjectID)
 }
 
+// GooglePlaceID reads the tenant's Google place id as resolved by
+// middleware.TenantMiddleware ("" when unset). Unlike TenantID it never panics:
+// a missing value simply means "not configured".
+func GooglePlaceID(c *gin.Context) string {
+	return c.GetString(middleware.CtxGooglePlaceID)
+}
+
 // UserID reads the caller's own user id, set by middleware.AuthMiddleware
 // from the bearer token's claims. Only call it from routes mounted behind
 // that middleware.

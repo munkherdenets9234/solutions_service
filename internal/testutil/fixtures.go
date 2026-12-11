@@ -1,9 +1,14 @@
 package testutil
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
+
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 // Superadmin bootstrap credentials used by every test app (see
@@ -35,6 +40,20 @@ func SuperadminToken(t testing.TB, app *App) string {
 
 // Tenant bundles everything a test needs to act as one fully provisioned
 // tenant: its API key and a logged-in admin token.
+// SetTenantPlaceID sets the Google place id the tenantcore stub reports for the
+// tenant. The test app's resolve cache TTL is 1 ms, so it applies at once.
+func SetTenantPlaceID(t testing.TB, db *mongo.Database, tenantID, placeID string) {
+	t.Helper()
+	oid, err := primitive.ObjectIDFromHex(tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Collection("tenants").UpdateOne(context.Background(), bson.M{"_id": oid},
+		bson.M{"$set": bson.M{"google_place_id": placeID}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type Tenant struct {
 	ID         string
 	Slug       string

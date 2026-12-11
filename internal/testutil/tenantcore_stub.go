@@ -54,6 +54,9 @@ func startTenantCoreStub(t testing.TB, db *mongo.Database) *httptest.Server {
 			Slug   string `bson:"slug"`
 			Domain string `bson:"domain"`
 			Status string `bson:"status"`
+			// GooglePlaceID is test-only: stands in for the tenantcore field.
+			// Tests set it directly on the tenant document.
+			GooglePlaceID string `bson:"google_place_id"`
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -73,6 +76,9 @@ func startTenantCoreStub(t testing.TB, db *mongo.Database) *httptest.Server {
 			"status":    tn.Status,
 			"domain":    tn.Domain,
 			"hosts":     []string{},
+		}
+		if tn.GooglePlaceID != "" {
+			data["google_place_id"] = tn.GooglePlaceID
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": data})
 	}))

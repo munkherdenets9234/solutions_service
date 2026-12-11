@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/eandstravel/digitalservice/internal/api/apictx"
@@ -211,58 +210,5 @@ func (h *contentController) SetReviewHidden(c *gin.Context) error {
 		return err
 	}
 	response.OK(c, gin.H{"hidden": *req.Hidden})
-	return nil
-}
-
-// googlePlaceService stores the tenant's Google place id.
-type googlePlaceService interface {
-	PlaceID(ctx context.Context, tenantID primitive.ObjectID) (string, error)
-	SetPlaceID(ctx context.Context, tenantID primitive.ObjectID, placeID string) error
-}
-
-// googlePlaceController serves the place id setting. Unlike the OAuth routes
-// it works whether or not Google reviews sync is configured.
-type googlePlaceController struct {
-	svc googlePlaceService
-}
-
-func registerGooglePlace(admin *httpx.G, h *googlePlaceController) {
-	g := admin.Group("/integrations/google/place")
-	g.GET("", h.Get)
-	g.PUT("", h.Put)
-}
-
-func (h *googlePlaceController) Get(c *gin.Context) error {
-	if h.svc == nil {
-		return apierr.NotFound("resource")
-	}
-	id, err := h.svc.PlaceID(c.Request.Context(), apictx.TenantID(c))
-	if err != nil {
-		return apierr.Internal(err)
-	}
-	response.OK(c, gin.H{"place_id": id})
-	return nil
-}
-
-type googlePlaceRequest struct {
-	PlaceID *string `json:"place_id"`
-}
-
-func (h *googlePlaceController) Put(c *gin.Context) error {
-	if h.svc == nil {
-		return apierr.NotFound("resource")
-	}
-	var req googlePlaceRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.PlaceID == nil {
-		return apierr.BadRequest("invalid request")
-	}
-	if err := h.svc.SetPlaceID(c.Request.Context(), apictx.TenantID(c), *req.PlaceID); err != nil {
-		if errors.Is(err, service.ErrInvalidPlaceID) {
-			return apierr.ValidationFailed("place_id is not a valid Google place id")
-		}
-		return apierr.Internal(err)
-	}
-	id := strings.TrimSpace(*req.PlaceID)
-	response.OK(c, gin.H{"place_id": id})
 	return nil
 }

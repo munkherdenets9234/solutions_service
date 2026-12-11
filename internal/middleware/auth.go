@@ -16,6 +16,8 @@ const (
 	CtxUserID   = "user_id"
 	CtxRole     = "role"
 	CtxTenantID = "tenant_id"
+	// CtxGooglePlaceID is the tenant's Google place id from tenantcore (may be "").
+	CtxGooglePlaceID = "google_place_id"
 )
 
 type AuthMiddleware struct {
